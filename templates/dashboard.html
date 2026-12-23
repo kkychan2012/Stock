@@ -95,6 +95,9 @@
                    border-radius: 8px; font-size: 12.5px; border: 1px solid var(--border); }
     .surge-alert.sell   { background: rgba(220,38,38,.12); border-color: rgba(220,38,38,.45); }
     .surge-alert.warn   { background: rgba(217,119,6,.12); border-color: rgba(217,119,6,.45); }
+    .surge-alert.stale  { background: rgba(217,119,6,.12); border-color: rgba(217,119,6,.45); }
+    .surge-more { margin: 14px 0; font-size: 12.5px; }
+    .surge-more > summary { cursor: pointer; font-weight: 600; color: var(--muted); }
     .surge-alert.target,
     .surge-alert.buy    { background: rgba(22,163,74,.10); border-color: rgba(22,163,74,.40); }
     .surge-alert.drop   { background: rgba(37,99,235,.10); border-color: rgba(37,99,235,.40); }
@@ -1763,6 +1766,8 @@
       <tbody id="surge-pos-body"></tbody>
     </table></div>
 
+    <div id="surge-stale"></div>
+
     <div class="surge-title" style="color:var(--muted)">&#9679; Closed positions</div>
     <div class="table-wrap"><table>
       <thead><tr>
@@ -1772,6 +1777,27 @@
       </tr></thead>
       <tbody id="surge-closed-body"></tbody>
     </table></div>
+
+    <details class="surge-more" id="surge-rebal">
+      <summary>Index changes (REBAL badge) <span id="surge-rebal-count" class="surge-sub"></span></summary>
+      <div class="surge-small" style="max-width:none;margin:6px 0">Tickers joining or leaving an index. A surge on the last trading day
+        before the effective date gets a <span class="pill amber">REBAL</span> badge. Information only: nothing is hidden and buy levels do not change.</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+        <input id="ic-ticker" class="ticker-add-input" style="width:90px" placeholder="Ticker">
+        <input id="ic-index" class="ticker-add-input" style="width:150px" placeholder="Index" list="ic-index-list">
+        <datalist id="ic-index-list"><option>S&amp;P 500</option><option>S&amp;P MidCap 400</option><option>S&amp;P SmallCap 600</option><option>Nasdaq-100</option><option>Russell 1000</option><option>Russell 2000</option><option>Dow Jones</option></datalist>
+        <select id="ic-action" class="ticker-add-input" style="width:100px"><option value="join">Joining</option><option value="leave">Leaving</option></select>
+        <input id="ic-date" class="ticker-add-input" type="date" style="width:150px" title="Effective date: the first day the change applies">
+        <button id="ic-save" class="btn btn-fetch" onclick="saveIndexChange()">Add</button>
+        <button id="ic-cancel" class="btn btn-ghost" style="display:none" onclick="editIndexChange(null)">Cancel</button>
+        <span id="ic-error" style="font-size:12px;color:var(--red)"></span>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th class="left">Ticker</th><th class="left">Index</th><th class="left">Change</th><th class="left">Effective date</th>
+          <th class="left">Surge day flagged</th><th class="left">Action</th></tr></thead>
+        <tbody id="surge-rebal-body"></tbody>
+      </table></div>
+    </details>
   </div>
 
   <!-- ════════════ HK SURGE TAB (Hong Kong; separate data, fetch and positions from the US tab) ════════════ -->
@@ -1842,6 +1868,8 @@
       </tr></thead>
       <tbody id="hk-pos-body"></tbody>
     </table></div>
+
+    <div id="hk-stale"></div>
 
     <div class="surge-title" style="color:var(--muted)">&#9679; Closed HK positions</div>
     <div class="table-wrap"><table>
@@ -2248,10 +2276,10 @@ async function runSurgeLive() {
 
 const _SURGE_LEVEL = {sell: ['🔴 SELL', 'var(--red)'], warn: ['⚠ MA21', '#d97706'],
                       target: ['🎯 Target', 'var(--green)'], buy: ['🟢 BUY', 'var(--green)'],
-                      drop: ['🔻 DROP DAY', '#2563eb']};
+                      drop: ['🔻 DROP DAY', '#2563eb'], stale: ['⚠ NO NEW PRICE', '#d97706']};
 
 function _surgeRenderBanner(alerts) {
-  const order = {sell: 0, warn: 1, target: 2, buy: 3, drop: 4};
+  const order = {sell: 0, stale: 1, warn: 2, target: 3, buy: 4, drop: 5};
   document.getElementById('surge-alerts').innerHTML = alerts.slice()
     .sort((a, b) => order[a.level] - order[b.level])
     .map(a => `<div class="surge-alert ${a.level}"><b>${a.ticker}</b><span>${_SURGE_LEVEL[a.level][0]} — ${a.message}</span></div>`)
@@ -2293,7 +2321,7 @@ function _surgeApplyAlerts(alerts, notify) {
   const badge = document.getElementById('surge-badge');
   badge.textContent = alerts.length ? `(${alerts.length})` : '';
   badge.style.color = alerts.some(a => a.level === 'sell') ? 'var(--red)'
-                    : alerts.some(a => a.level === 'warn') ? '#d97706' : 'var(--green)';
+                    : alerts.some(a => a.level === 'warn' || a.level === 'stale') ? '#d97706' : 'var(--green)';
   if (!notify) return;
   const fresh = alerts.filter(a => !_surgeSeen.has(a.key));
   if (fresh.length && 'Notification' in window && Notification.permission === 'granted') {
@@ -2340,6 +2368,93 @@ const _vsSurge = v => v == null ? '<span class="dim">—</span>'
 const _surgeVol = s => s.surge_vol_ratio != null ? s.surge_vol_ratio + '×' : '<span class="dim">—</span>';
 const _surgeMoney = v => v == null ? '<span class="dim">—</span>' : '$' + Number(v).toFixed(2);
 
+const _escHtml = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+
+// QW / REBAL badges after the surge date (market_events.py) — information only
+function _surgeFlags(s) {
+  let h = '';
+  if (s.qw) h += ' <span class="pill amber" title="Quarterly expiry (quad witching): volume that day was inflated by expiring options and futures">QW</span>';
+  if (s.rebal && s.rebal.length) {
+    const why = s.rebal.map(r => `${r.action === 'join' ? 'joining' : 'leaving'} ${r.index_name}, effective ${r.effective_date}`).join('; ');
+    h += ` <span class="pill amber" title="Index rebalancing: ${_escHtml(why)}">REBAL</span>`;
+  }
+  return h;
+}
+
+const _stalePill = p => p.stale
+  ? `<div><span class="pill amber">⚠ No new price</span><div class="surge-small">Last price ${p.stale.last_date}. Possibly delisted or suspended: check with your broker.</div></div>` : '';
+
+// "Stale / possibly delisted": tickers with a surge signal or position first, the rest collapsed
+function _renderStale(id, st, market) {
+  const box = document.getElementById(id);
+  if (!st || (!st.items.length && !st.not_refreshed.length)) { box.innerHTML = ''; return; }
+  const words = {watching: 'Watching', armed: 'Drop Day', triggered: 'Buy Signal'};
+  const row = x => `<tr><td class="left"><span class="ticker-cell">${x.ticker}</span>${x.name ? `<div class="surge-small">${_escHtml(x.name)}</div>` : ''}</td>
+    <td class="left">${x.last_date}</td><td>${x.days_behind}</td>
+    <td class="left">${x.held ? '<span class="pill amber">In My Positions</span> ' : ''}${x.signals.map(s => `${words[s.status]} (surge ${s.surge_date})`).join('<br>') || (x.held ? '' : '<span class="dim">—</span>')}</td></tr>`;
+  const table = rows => `<div class="table-wrap"><table><thead><tr><th class="left">Ticker</th><th class="left">Last price date</th>
+    <th>Trading days behind</th><th class="left">Surge signals set aside</th></tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div>`;
+  const main = st.items.filter(x => x.signals.length || x.held), rest = st.items.filter(x => !(x.signals.length || x.held));
+  const open = box.querySelector('details')?.open;
+  let h = `<div class="surge-title" style="color:#d97706">&#9679; Stale / possibly delisted
+    <span class="surge-sub">no price for ${st.stale_days}+ trading days (latest ${market} date ${st.latest}); left out of the lists above, and back by itself when new prices arrive</span></div>`;
+  if (main.length) h += table(main);
+  if (rest.length) h += `<details class="surge-more" ${open ? 'open' : ''}><summary>${rest.length} ${main.length ? 'other ' : ''}stale ticker(s) with no active surge signal</summary>${table(rest)}</details>`;
+  if (st.not_refreshed.length) h += `<div class="surge-small" style="max-width:none;margin:6px 0">Data not refreshed, so not treated as delisted: ` +
+    st.not_refreshed.map(g => `${g.count.toLocaleString()} tickers last updated ${g.last_date}`).join('; ') +
+    (market === 'HK' ? '. The quick fetch only covers the larger, liquid stocks; Full refresh updates all.' : '. Part of a fetch probably failed; run Quick US update.') + '</div>';
+  box.innerHTML = h;
+}
+
+// ---- index changes (REBAL) editor ----
+let _icRows = [], _icEdit = null;
+function _renderIndexChanges(rows) {
+  _icRows = rows;
+  document.getElementById('surge-rebal-count').textContent = rows.length ? `${rows.length} row(s)` : 'empty';
+  _surgeRows('surge-rebal-body', 6, rows.map(r => `<tr><td class="left ticker-cell">${_escHtml(r.ticker)}</td><td class="left">${_escHtml(r.index_name)}</td>
+    <td class="left">${r.action === 'join' ? 'Joining' : 'Leaving'}</td><td class="left">${r.effective_date}</td><td class="left">${r.flag_date}</td>
+    <td class="left">${_surgeBtn('Edit', `editIndexChange(${r.id})`)}${_surgeBtn('Delete', `deleteIndexChange(${r.id})`)}</td></tr>`), 'No index changes entered yet.');
+}
+
+function editIndexChange(id) {
+  const r = _icRows.find(x => x.id === id);
+  _icEdit = r ? id : null;
+  document.getElementById('ic-ticker').value = r ? r.ticker : '';
+  document.getElementById('ic-index').value  = r ? r.index_name : '';
+  document.getElementById('ic-action').value = r ? r.action : 'join';
+  document.getElementById('ic-date').value   = r ? r.effective_date : '';
+  document.getElementById('ic-error').textContent = '';
+  document.getElementById('ic-save').textContent = r ? 'Save' : 'Add';
+  document.getElementById('ic-cancel').style.display = r ? '' : 'none';
+}
+
+async function saveIndexChange() {
+  const err = document.getElementById('ic-error');
+  err.textContent = '';
+  const old = _icRows.find(x => x.id === _icEdit);
+  const body = {ticker: document.getElementById('ic-ticker').value, index_name: document.getElementById('ic-index').value,
+                action: document.getElementById('ic-action').value, effective_date: document.getElementById('ic-date').value,
+                note: old ? old.note : null};
+  try {
+    await apiFetch('/api/surge/index-changes' + (_icEdit ? '/' + _icEdit : ''),
+      {method: _icEdit ? 'PUT' : 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    const keep = _icEdit ? null : {i: body.index_name, a: body.action, d: body.effective_date};
+    editIndexChange(null);
+    if (keep) {                               // adding several rows of the same change: keep all but the ticker
+      document.getElementById('ic-index').value = keep.i;
+      document.getElementById('ic-action').value = keep.a;
+      document.getElementById('ic-date').value = keep.d;
+    }
+    await loadSurge();
+  } catch (e) { err.textContent = e.message; }
+}
+
+async function deleteIndexChange(id) {
+  if (!confirm('Delete this index change?')) return;
+  try { await apiFetch('/api/surge/index-changes/' + id, {method: 'DELETE'}); if (_icEdit === id) editIndexChange(null); await loadSurge(); }
+  catch (e) { alert(e.message); }
+}
+
 function renderSurge() {
   const d = _surgeData, cfg = d.config;
   const sigs  = d.signals;
@@ -2356,6 +2471,8 @@ function renderSurge() {
   _surgeApplyAlerts(d.alerts || [], true);
   _surgeRenderBanner(d.alerts || []);
   _surgeRenderMonitor(d.monitor);
+  _renderStale('surge-stale', d.stale, 'US');
+  _renderIndexChanges(d.index_changes || []);
   document.getElementById('surge-meta').textContent =
     `Data through ${d.data_through || '—'}` +
     (d.last_scan && d.last_scan.at ? ` · last scan ${d.last_scan.at}` : ' · not scanned this session');
@@ -2373,7 +2490,7 @@ function renderSurge() {
     const exp = s.expires_in == null ? '—' : stale ? '<span class="dim">stale — press Scan Now</span>'
               : s.expires_in === 0 ? '<span class="red">last day</span>' : s.expires_in + ' day(s)';
     return `<tr class="${stale ? '' : 'surge-buy'}" style="${stale ? 'opacity:.55' : ''}">
-      <td class="left ticker-cell">${s.ticker}${_actBadges(s.ticker)}</td><td class="left">${fmtDate(s.surge_date)}</td>
+      <td class="left ticker-cell">${s.ticker}${_actBadges(s.ticker)}</td><td class="left">${fmtDate(s.surge_date)}${_surgeFlags(s)}</td>
       <td>${_surgeVol(s)}</td><td><b>${_surgeMoney(s.buy_level)}</b></td>
       <td>${_sigNow(s, _surgeMoney)}</td><td>${_vsLevel(s.vs_level_pct)}</td>
       <td class="left">${fmtDate(s.drop_date)}</td><td class="left">${fmtDate(s.trigger_date)}</td>
@@ -2383,14 +2500,14 @@ function renderSurge() {
 
   const _isNewDrop = s => s.days_since_drop != null && s.days_since_drop <= 1;
   _surgeRows('surge-armed-body', 10, armed.map(s => `<tr class="${_isNewDrop(s) ? 'surge-drop' : ''}">
-      <td class="left ticker-cell">${s.ticker}${_actBadges(s.ticker)}</td><td class="left">${fmtDate(s.surge_date)}</td>
+      <td class="left ticker-cell">${s.ticker}${_actBadges(s.ticker)}</td><td class="left">${fmtDate(s.surge_date)}${_surgeFlags(s)}</td>
       <td>${_surgeVol(s)}</td><td class="left">${fmtDate(s.drop_date)}${_isNewDrop(s) ? ' <span class="pill amber">NEW</span>' : ''}</td>
       <td>${s.days_since_drop ?? '—'}</td>
       <td><b>${_surgeMoney(s.buy_level)}</b></td><td>${_sigNow(s, _surgeMoney)}</td><td>${_vsLevel(s.vs_level_pct)}</td><td>${s.window_days_left ?? '—'}</td>
       <td class="left">${_surgeWatchBtn(s.ticker, s.drop_date, s.buy_level, 'Surge Drop Day')}${_surgeBtn('Dismiss', `surgeDismiss(${s.id})`)}</td></tr>`), 'No drop days waiting.');
 
   _surgeRows('surge-watch-body', 8, watch.map(s => `<tr>
-      <td class="left ticker-cell">${s.ticker}${_actBadges(s.ticker)}</td><td class="left">${fmtDate(s.surge_date)}</td>
+      <td class="left ticker-cell">${s.ticker}${_actBadges(s.ticker)}</td><td class="left">${fmtDate(s.surge_date)}${_surgeFlags(s)}</td>
       <td>${_surgeVol(s)}</td><td>${_surgeMoney(s.surge_close)}</td>
       <td>${_sigNow(s, _surgeMoney)}</td><td>${_vsSurge(s.vs_surge_pct)}</td>
       <td>${s.days_since_surge} / ${cfg.MAX_DAYS_TO_DROP}</td>
@@ -2399,7 +2516,7 @@ function renderSurge() {
   _surgeRows('surge-pos-body', 12, d.positions.map(p => {
     const half = p.status === 'partial_sold';
     const reached = !half && p.last_close != null && p.last_close >= p.partial_target;
-    let alert = '';
+    let alert = _stalePill(p);
     if (p.alert_state === 'sell')
       alert += `<span class="pill red">🔴 SELL</span><div class="surge-small">${p.alert_note || ''}</div>`;
     else if (p.alert_state === 'below_ma21')
@@ -2408,7 +2525,7 @@ function renderSurge() {
       alert += `<div><span class="pill green">🎯 +15% reached</span></div>`;
     if (!alert) alert = '<span class="dim">—</span>';
     return `<tr class="${p.alert_state === 'sell' ? 'surge-sell' : (p.alert_state === 'below_ma21' || p.below_ma21) ? 'surge-hot' : ''}">
-      <td class="left ticker-cell">${p.ticker}${_actBadges(p.ticker)}</td><td class="left">${fmtDate(p.buy_date)}</td>
+      <td class="left ticker-cell">${p.ticker}${_actBadges(p.ticker)}${_surgeFlags(p)}</td><td class="left">${fmtDate(p.buy_date)}</td>
       <td>${_surgeMoney(p.buy_price)}</td><td>${p.shares != null ? fmtInt(p.shares) : '<span class="dim">—</span>'}</td>
       <td>${_surgeMoney(p.partial_target)}</td>
       <td class="left">${half ? `Half sold @ ${_surgeMoney(p.partial_price)}` : 'Holding'}</td>
@@ -2641,6 +2758,7 @@ function renderHkSurge() {
   _hkApplyAlerts(d.alerts || [], true);
   _hkRenderBanner(d.alerts || []);
   _hkRenderMonitor(d.monitor);
+  _renderStale('hk-stale', d.stale, 'HK');
   document.getElementById('hk-meta').textContent =
     `HK data through ${d.data_through || '—'} · ${d.tickers_in_db.toLocaleString()} stocks stored` +
     (d.last_scan && d.last_scan.at ? ` · last scan ${d.last_scan.at} HKT` : ' · not scanned this session');
@@ -2681,7 +2799,7 @@ function renderHkSurge() {
   _hkRows('hk-pos-body', 13, d.positions.map(p => {
     const half = p.status === 'partial_sold';
     const reached = !half && p.last_close != null && p.last_close >= p.partial_target;
-    let alert = '';
+    let alert = _stalePill(p);
     if (p.alert_state === 'sell') alert += `<span class="pill red">🔴 SELL</span><div class="surge-small">${p.alert_note || ''}</div>`;
     else if (p.alert_state === 'below_ma21') alert += `<span class="pill amber">⚠ Below MA21</span><div class="surge-small">${p.alert_note || ''}</div>`;
     if (p.status === 'holding' && (p.target_hit_date || reached)) alert += `<div><span class="pill green">🎯 +15% reached</span></div>`;
@@ -2706,7 +2824,7 @@ function renderHkSurge() {
 }
 
 function _hkRenderBanner(alerts) {
-  const order = {sell: 0, warn: 1, target: 2, buy: 3, drop: 4};
+  const order = {sell: 0, stale: 1, warn: 2, target: 3, buy: 4, drop: 5};
   document.getElementById('hk-alerts').innerHTML = alerts.slice().sort((x, y) => order[x.level] - order[y.level])
     .map(x => `<div class="surge-alert ${x.level}"><b>${x.ticker}</b><span>${_SURGE_LEVEL[x.level][0]} — ${x.message}</span></div>`).join('');
 }
@@ -2830,7 +2948,7 @@ function enableHkNotifications() {
 function _hkApplyAlerts(alerts, notify) {
   const badge = document.getElementById('hk-badge');
   badge.textContent = alerts.length ? `(${alerts.length})` : '';
-  badge.style.color = alerts.some(x => x.level === 'sell') ? 'var(--red)' : alerts.some(x => x.level === 'warn') ? '#d97706' : 'var(--green)';
+  badge.style.color = alerts.some(x => x.level === 'sell') ? 'var(--red)' : alerts.some(x => x.level === 'warn' || x.level === 'stale') ? '#d97706' : 'var(--green)';
   if (!notify) return;
   const fresh = alerts.filter(x => !_hkSeen.has(x.key));
   if (fresh.length && 'Notification' in window && Notification.permission === 'granted')

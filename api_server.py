@@ -62,6 +62,7 @@ import csv
 import io
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -78,6 +79,7 @@ from rs_calculator import RS_LINE_TREND_LOOKBACK
 from congress_trades import fetch_congress_trades
 from volume_profile import analyze as analyze_volume_profile, VP_LOOKBACK_DAYS, VP_TOP_N, VP_PIVOT_LOOKBACK_DAYS, VP_PIVOT_WINDOW
 import surge_strategy
+import market_events
 import intraday_monitor
 import rotation
 import journal
@@ -2950,6 +2952,10 @@ def _surge_alerts(signals, positions):
     for p in positions:
         if p["status"] == "closed":
             continue
+        if p.get("stale"):
+            out.append({"key": f"pos{p['id']}:stale:{p['stale']['last_date']}", "level": "stale", "ticker": p["ticker"],
+                        "message": f"no new price since {p['stale']['last_date']} - possibly delisted or suspended, "
+                                   f"check this position with your broker"})
         if p["alert_state"] == "sell":
             out.append({"key": f"pos{p['id']}:sell:{p['ma21_break_date']}", "level": "sell",
                         "ticker": p["ticker"], "message": p["alert_note"] or "MA21 cut-loss confirmed — sell"})
@@ -2994,6 +3000,9 @@ def surge_board():
     with get_connection() as conn:
         signals = _surge_signals_with_age(conn)
         positions = _surge_positions_view(conn)
+        index_changes = market_events.load_index_changes(conn)
+        market_events.add_volume_flags(signals + positions, index_changes)
+        signals, stale = market_events.split_stale(signals, positions, market_events.load_us_freshness(conn))
         counts = {st: 0 for st in ("watching", "armed", "triggered")}
         for s in signals:
             counts[s["status"]] += 1
@@ -3003,6 +3012,8 @@ def surge_board():
         "positions": [p for p in positions if p["status"] != "closed"],
         "closed": [p for p in positions if p["status"] == "closed"],
         "counts": counts,
+        "stale": stale,
+        "index_changes": index_changes,
         "config": surge_strategy.CONFIG,
         "data_through": latest,
         "last_scan": _surge_last_scan,
@@ -3017,6 +3028,7 @@ def surge_alerts():
     with get_connection() as conn:
         signals = _surge_signals_with_age(conn)
         positions = _surge_positions_view(conn)
+        signals, _ = market_events.split_stale(signals, positions, market_events.load_us_freshness(conn))
     return jsonify({"alerts": _surge_alerts(signals, positions), "monitor": _surge_monitor_status()})
 
 
@@ -3044,6 +3056,63 @@ def intraday_refresh():
     if summary is None:
         return jsonify({"error": "An intraday pass is already running"}), 409
     return jsonify(summary)
+
+
+def _index_change_body():
+    """Validated (ticker, index_name, action, effective_date, note) from the request, or an error text."""
+    b = request.get_json(silent=True) or {}
+    ticker = str(b.get("ticker") or "").strip().upper().replace(".", "-")      # BRK.B -> BRK-B, as stored
+    index_name = str(b.get("index_name") or "").strip()
+    action = str(b.get("action") or "").strip().lower()
+    try:
+        eff = datetime.strptime(str(b.get("effective_date") or "").strip(), "%Y-%m-%d").strftime("%Y-%m-%d")
+    except ValueError:
+        return None, "effective_date must be YYYY-MM-DD"
+    if not re.fullmatch(r"[A-Z0-9\-]{1,12}", ticker):
+        return None, "ticker is not valid"
+    if not index_name or len(index_name) > 60:
+        return None, "index_name is required (60 characters at most)"
+    if action not in ("join", "leave"):
+        return None, "action must be join or leave"
+    return (ticker, index_name, action, eff, (str(b.get("note") or "").strip()[:200] or None)), None
+
+
+@app.route("/api/surge/index-changes", methods=["GET", "POST"])
+def surge_index_changes():
+    """Editable index joins / leaves behind the REBAL badge."""
+    with get_connection() as conn:
+        if request.method == "GET":
+            return jsonify(market_events.load_index_changes(conn))
+        vals, err = _index_change_body()
+        if err:
+            return jsonify({"error": err}), 400
+        try:
+            cur = conn.execute("INSERT INTO index_changes (ticker, index_name, action, effective_date, note) "
+                               "VALUES (?,?,?,?,?)", vals)
+        except sqlite3.IntegrityError:
+            return jsonify({"error": "that ticker, index and date are already in the table"}), 409
+        conn.commit()
+    return jsonify({"ok": True, "id": cur.lastrowid}), 201
+
+
+@app.route("/api/surge/index-changes/<int:cid>", methods=["PUT", "DELETE"])
+def surge_index_change(cid):
+    with get_connection() as conn:
+        if request.method == "DELETE":
+            cur = conn.execute("DELETE FROM index_changes WHERE id=?", (cid,))
+        else:
+            vals, err = _index_change_body()
+            if err:
+                return jsonify({"error": err}), 400
+            try:
+                cur = conn.execute("UPDATE index_changes SET ticker=?, index_name=?, action=?, effective_date=?, note=? "
+                                   "WHERE id=?", vals + (cid,))
+            except sqlite3.IntegrityError:
+                return jsonify({"error": "that ticker, index and date are already in the table"}), 409
+        conn.commit()
+    if cur.rowcount == 0:
+        return jsonify({"error": "not found"}), 404
+    return jsonify({"ok": True})
 
 
 @app.route("/api/surge/monitor/status")

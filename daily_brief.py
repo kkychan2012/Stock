@@ -142,10 +142,13 @@ def load_patterns(as_of):
 
 
 def load_surge():
+    from market_events import load_us_freshness
     with get_connection() as conn:
+        stale = load_us_freshness(conn)["stale"]
         return {r["ticker"]: dict(r) for r in conn.execute(
             "SELECT ticker, status, surge_date, drop_date, buy_level, trigger_date "
-            "FROM surge_signals WHERE status IN ('watching','armed','triggered')")}
+            "FROM surge_signals WHERE status IN ('watching','armed','triggered')")
+            if r["ticker"] not in stale}
 
 
 def _d(as_of, days):

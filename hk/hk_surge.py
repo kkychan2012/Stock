@@ -29,6 +29,7 @@ sys.path.insert(0, HERE)
 
 import surge_strategy as ss          # pure functions only: is_surge / evaluate_signal / evaluate_position ...
 import hk_fetch
+import market_events
 
 DB_PATH = hk_fetch.DB_PATH
 HKT = ZoneInfo("Asia/Hong_Kong")
@@ -185,6 +186,7 @@ def scan_signals(as_of=None, config=None):
         ref = min(as_of, latest) if as_of else latest
         since = (datetime.strptime(ref, "%Y-%m-%d") - timedelta(days=90)).strftime("%Y-%m-%d")
         by_ticker = load_series(conn, as_of=ref, since=since)
+        fresh = market_events.load_hk_freshness(conn, as_of=as_of and ref, use_cache=False)
         forming = 0 if as_of else ss.drop_forming_bars(by_ticker, hk_clock())     # today's bar is partial until the close
         info = {r["ticker"]: (r["shares"], r["name"]) for r in conn.execute("SELECT ticker, shares, name FROM hk_securities")}
 
@@ -194,11 +196,15 @@ def scan_signals(as_of=None, config=None):
 
         now = datetime.now(HKT).strftime("%Y-%m-%d %H:%M:%S")
         summary = {"as_of": ref, "tickers_scanned": len(by_ticker), "new": [], "changed": [],
-                   "dead_on_arrival": 0, "filtered_out": 0, "forming_bars_ignored": forming}
+                   "dead_on_arrival": 0, "filtered_out": 0, "forming_bars_ignored": forming,
+                   "stale_skipped": len(fresh["stale"])}
         for ticker, series in by_ticker.items():
+            if ticker in fresh["stale"]:
+                continue               # no price for 3+ trading days: no new signals, existing ones left alone
             shares, name = info.get(ticker, (None, None))
             date_idx = {r["date"]: i for i, r in enumerate(series)}
-            new_idx = set(ss.find_surge_indices(series, cfg, last_n=cfg["LOOKBACK_DAYS"]))
+            new_idx = (set() if ticker in fresh["not_refreshed"]      # old bars (not in the quick fetch): no new signals
+                       else set(ss.find_surge_indices(series, cfg, last_n=cfg["LOOKBACK_DAYS"])))
             idxs = set(new_idx) | {date_idx[d] for d in active.get(ticker, ()) if d in date_idx}
             for i in sorted(idxs):
                 sdate = series[i]["date"]
