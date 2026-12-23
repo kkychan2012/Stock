@@ -624,6 +624,19 @@ def setup_database():
                 ON surge_signals(status);
 
             -- Positions the user has marked as actually bought (phase 2+).
+            -- Index joins / leaves, entered by hand in the Surge tab: a surge on the last trading day before
+            -- effective_date gets a REBAL badge (market_events.py). Information only.
+            CREATE TABLE IF NOT EXISTS index_changes (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                ticker          TEXT NOT NULL,
+                index_name      TEXT NOT NULL,
+                action          TEXT NOT NULL CHECK (action IN ('join','leave')),
+                effective_date  TEXT NOT NULL,         -- first day the change applies, 'YYYY-MM-DD'
+                note            TEXT,
+                created_at      TEXT DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(ticker, index_name, effective_date)
+            );
+
             CREATE TABLE IF NOT EXISTS surge_positions (
                 id                 INTEGER PRIMARY KEY AUTOINCREMENT,
                 signal_id          INTEGER UNIQUE REFERENCES surge_signals(id) ON DELETE CASCADE,

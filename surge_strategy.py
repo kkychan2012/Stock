@@ -33,6 +33,7 @@ import time as _time
 from datetime import datetime, time as dtime, timedelta
 from zoneinfo import ZoneInfo
 
+import market_events
 from db_setup import get_connection, setup_database
 
 CONFIG = {
@@ -256,7 +257,8 @@ def scan_signals(as_of=None, config=None):
     every watching/armed/triggered signal (a triggered one goes stale after
     STALE_AFTER_TRIGGER_DAYS). Idempotent: safe to run as often as you like.
     Signals the user has bought/dismissed, and ones already expired, are never
-    touched. Returns a summary dict."""
+    touched. Stale tickers (market_events: no price for 3+ trading days) get no new signals and
+    their existing ones are left exactly as they are. Returns a summary dict."""
     cfg = _cfg(config)
     with get_connection() as conn:
         latest = conn.execute("SELECT MAX(date) FROM stocks_daily WHERE ticker NOT LIKE '%.HK'").fetchone()[0]
@@ -266,6 +268,7 @@ def scan_signals(as_of=None, config=None):
         # ~90 calendar days comfortably covers LOOKBACK_DAYS + the drop/buy windows
         since = (datetime.strptime(ref, "%Y-%m-%d") - timedelta(days=90)).strftime("%Y-%m-%d")
         by_ticker = load_series(conn, as_of=ref, since=since)
+        fresh = market_events.load_us_freshness(conn, as_of=as_of and ref, use_cache=False)
         forming = 0 if as_of else drop_forming_bars(by_ticker, market_clock(), skip_suffix=".HK")
 
         active = {}
@@ -276,11 +279,15 @@ def scan_signals(as_of=None, config=None):
 
         now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         summary = {"as_of": ref, "tickers_scanned": len(by_ticker), "new": [],
-                   "changed": [], "dead_on_arrival": 0, "forming_bars_ignored": forming}
+                   "changed": [], "dead_on_arrival": 0, "forming_bars_ignored": forming,
+                   "stale_skipped": len(fresh["stale"])}
 
         for ticker, series in by_ticker.items():
+            if ticker in fresh["stale"]:
+                continue
             date_idx = {r["date"]: i for i, r in enumerate(series)}
-            idxs = set(find_surge_indices(series, cfg, last_n=cfg["LOOKBACK_DAYS"]))
+            idxs = (set() if ticker in fresh["not_refreshed"]      # old bars after a failed fetch: no new signals
+                    else set(find_surge_indices(series, cfg, last_n=cfg["LOOKBACK_DAYS"])))
             idxs |= {date_idx[d] for d in active.get(ticker, ()) if d in date_idx}
             for i in sorted(idxs):
                 sdate = series[i]["date"]

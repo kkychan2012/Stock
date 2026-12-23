@@ -30,6 +30,7 @@ sys.path.insert(0, os.path.dirname(HERE))
 
 import hk_fetch
 import hk_surge as hs
+import market_events
 
 bp = Blueprint("hk", __name__)
 
@@ -323,6 +324,10 @@ def _alerts(signals, positions):
     for p in positions:
         if p["status"] == "closed":
             continue
+        if p.get("stale"):
+            out.append({"key": f"hkpos{p['id']}:stale:{p['stale']['last_date']}", "level": "stale", "ticker": p["ticker"],
+                        "message": f"no new price since {p['stale']['last_date']} - possibly delisted or suspended, "
+                                   f"check this position with your broker"})
         if p["alert_state"] == "sell":
             out.append({"key": f"hkpos{p['id']}:sell:{p['ma21_break_date']}", "level": "sell", "ticker": p["ticker"],
                         "message": p["alert_note"] or "MA21 cut-loss confirmed - sell"})
@@ -364,6 +369,7 @@ def hk_board():
         conn.executescript(hs.SCHEMA)
         signals = _signals_with_age(conn)
         positions = _positions_view(conn)
+        signals, stale = market_events.split_stale(signals, positions, market_events.load_hk_freshness(conn))
         account = _account(positions)
         for s in signals:
             if s["status"] in ("triggered", "armed"):
@@ -379,6 +385,7 @@ def hk_board():
         "signals": signals,
         "positions": [p for p in positions if p["status"] != "closed"],
         "closed": [p for p in positions if p["status"] == "closed"],
+        "stale": stale,
         "counts": counts, "config": hs.CONFIG, "account": account,
         "data_through": latest, "tickers_in_db": n_tickers,
         "last_scan": _last_scan, "alerts": _alerts(signals, positions),
@@ -394,6 +401,7 @@ def hk_alerts():
         conn.executescript(hs.SCHEMA)
         signals = _signals_with_age(conn)
         positions = _positions_view(conn)
+        signals, _ = market_events.split_stale(signals, positions, market_events.load_hk_freshness(conn))
     finally:
         conn.close()
     return jsonify({"alerts": _alerts(signals, positions), "monitor": _monitor_status()})
