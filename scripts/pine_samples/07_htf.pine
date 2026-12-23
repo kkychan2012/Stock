@@ -1,0 +1,6 @@
+//@version=5
+indicator("Weekly SMA + relative strength")
+w = request.security(syminfo.tickerid, "W", ta.sma(close, 10))
+spy = request.security("SPY", "D", close)
+plot(w, "WeeklySMA")
+plot(close / spy, "RS")

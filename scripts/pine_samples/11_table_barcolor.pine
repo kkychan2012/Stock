@@ -1,0 +1,13 @@
+//@version=5
+indicator("Trend template table", overlay=true)
+ma50 = ta.sma(close, 50)
+ma200 = ta.sma(close, 200)
+barcolor(close > ma50 and ma50 > ma200 ? color.lime : na)
+plotchar(ta.crossover(close, ma50), "Cross", "★", location.belowbar, color.yellow)
+hi = ta.highest(high, 252)
+if barstate.islast
+    var t = table.new(position.top_right, 2, 2, border_width=1)
+    table.cell(t, 0, 0, "vs 52w high", bgcolor=color.gray, text_color=color.white)
+    table.cell(t, 1, 0, str.tostring((close / hi - 1) * 100, "#.##") + "%")
+plot(ma50, "MA50")
+plot(hi, "HH252")

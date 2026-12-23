@@ -333,6 +333,8 @@
        Signals / Pattern Scanner / Monitor tabs; click opens the detail popup. */
     .congress-badge { cursor: pointer; margin-left: 4px; font-size: 12px; opacity: .85; }
     .congress-badge:hover { opacity: 1; }
+    .chart-link { text-decoration: none; margin-left: 2px; font-size: 11px; opacity: .55; }
+    .chart-link:hover { opacity: 1; }
     /* Insider (Form 4 open-market buys/sells) badge — same places as the Congress badge */
     .insider-badge { cursor: pointer; margin-left: 4px; font-size: 11px; font-weight: 700; opacity: .9;
                      white-space: nowrap; }
@@ -370,6 +372,7 @@
   <a href="/report" target="_blank" class="btn btn-primary" style="text-decoration:none" title="Tonight's 10 stock ideas (generated after the US close)">&#128240; Morning Brief</a>
   <a href="/rotation" target="_blank" class="btn btn-primary" style="text-decoration:none" title="Factor &amp; sector rotation monitor (ETF proxies)">&#128260; Rotation</a>
   <a href="/journal" target="_blank" class="btn btn-primary" style="text-decoration:none" title="Trade journal + mandatory Pre-Trade Check">&#128221; Journal</a>
+  <a href="/chart" target="_blank" class="btn btn-primary" style="text-decoration:none" title="Interactive chart with trendlines and indicators">&#128200; Chart</a>
   <button class="btn btn-fetch"   onclick="openFetchModal()">&#8659; Fetch US Data</button>
   <button class="btn btn-primary" onclick="refreshCurrent()">&#8635; Refresh</button>
   <a href="/api/backup/download" download>
@@ -399,6 +402,7 @@
   <button class="tab-btn"        onclick="showTab('weekly')">Weekly / Daily</button>
   <button class="tab-btn"        onclick="showTab('rotation')">Rotation</button>
   <button class="tab-btn"        onclick="showTab('journal')">Journal</button>
+  <button class="tab-btn"        onclick="showTab('chart')">Chart</button>
 </nav>
 
 <!-- ════════════ MAIN ════════════ -->
@@ -1863,6 +1867,13 @@
             style="width:100%;height:calc(100vh - var(--header-h) - var(--tabs-h) - 70px);min-height:500px;border:1px solid var(--border);border-radius:10px;background:#f1f5f9"></iframe>
   </div>
 
+  <!-- ── INTERACTIVE CHART (chart_data.py) — the /chart page embedded ── -->
+  <div id="tab-chart" class="tab-pane">
+    <div style="text-align:right;margin:-4px 0 6px"><a href="/chart" target="_blank" style="font-size:12px;color:var(--accent)">Open in a new window &#8599;</a></div>
+    <iframe id="chart-frame" title="Chart"
+            style="width:100%;height:calc(100vh - var(--header-h) - var(--tabs-h) - 70px);min-height:500px;border:1px solid var(--border);border-radius:10px;background:#fff"></iframe>
+  </div>
+
   <!-- ── WEEKLY UP/DOWN COUNTER (weekly_stats.py, /api/weekly-stats) ── -->
   <div id="tab-weekly" class="tab-pane">
     <div class="toolbar">
@@ -2101,7 +2112,7 @@ let _pollTimer        = null;
 let _lastLogLen       = 0;
 let _fetchRunning     = false;
 
-const TABS = ['holdings', 'signals', 'sold', 'monitor', 'patterns', 'tickers', 'backtester', 'insider', 'congress', 'market', 'dataview', 'surge', 'hk', 'weekly', 'rotation', 'journal'];
+const TABS = ['holdings', 'signals', 'sold', 'monitor', 'patterns', 'tickers', 'backtester', 'insider', 'congress', 'market', 'dataview', 'surge', 'hk', 'weekly', 'rotation', 'journal', 'chart'];
 
 // ═══════════════════════════════════════
 //  Formatting
@@ -2515,7 +2526,7 @@ const _hkMoney = v => v == null ? '<span class="dim">—</span>' : 'HK$' + Numbe
 const _hkHkd = v => v == null ? '<span class="dim">—</span>' : 'HK$' + Math.round(v).toLocaleString();
 const _hkVol = s => s.surge_vol_ratio != null ? s.surge_vol_ratio + '×' : '<span class="dim">—</span>';
 const _hkCap = v => v == null ? '<span class="dim">—</span>' : (v >= 1e9 ? (v / 1e9).toFixed(1) + 'B' : (v / 1e6).toFixed(0) + 'M');
-const _hkStock = r => `<span class="ticker-cell">${r.ticker}</span><div class="surge-small">${r.name || ''}</div>`;
+const _hkStock = r => `<span class="ticker-cell">${r.ticker}</span>${_chartLink(r.ticker)}<div class="surge-small">${r.name || ''}</div>`;
 const _hkBtn = (label, js, cls = 'btn-ghost') =>
   `<button class="btn ${cls}" style="padding:2px 9px;font-size:11px;margin-right:4px" onclick="${js}">${label}</button>`;
 const _hkPct = v => v == null ? '<span class="dim">—</span>' : `<span class="pill ${v >= 0 ? 'green' : 'red'}">${v >= 0 ? '+' : ''}${Number(v).toFixed(2)}%</span>`;
@@ -2851,7 +2862,7 @@ function showTab(name) {
   ({holdings: loadHoldings, signals: loadSignals, sold: loadSold,
     monitor: loadMonitor, patterns: loadPatterns, tickers: loadTickerList,
     backtester: loadBacktester, insider: loadInsider, congress: loadCongress,
-    market: loadMarket, dataview: loadDataView, surge: loadSurge, hk: loadHkSurge, weekly: loadWeekly, rotation: loadRotation, journal: loadJournal})[name]();
+    market: loadMarket, dataview: loadDataView, surge: loadSurge, hk: loadHkSurge, weekly: loadWeekly, rotation: loadRotation, journal: loadJournal, chart: loadChart})[name]();
 }
 
 // ═══════════════════════════════════════
@@ -3024,8 +3035,12 @@ function _fmtMoneyShort(v) {
        : a >= 1e3 ? `$${(v / 1e3).toFixed(0)}K` : `$${Math.round(v)}`;
 }
 
-// Both activity badges (Congress + Insider) — used next to every US ticker in the app.
-const _actBadges = t => _congressBadge(t) + _insiderBadge(t);
+// Opens the interactive chart (/chart/<ticker>) in one reused browser tab.
+const _chartLink = t => t ? ` <a class="chart-link" href="/chart/${encodeURIComponent(t)}" target="stock-chart"
+  title="Open the ${t} chart" onclick="event.stopPropagation()">&#128200;</a>` : '';
+
+// Chart link + both activity badges (Congress + Insider) — used next to every US ticker in the app.
+const _actBadges = t => _chartLink(t) + _congressBadge(t) + _insiderBadge(t);
 
 function _insiderBadge(ticker) {
   const a = ticker && _insiderActivity[ticker];
@@ -3395,9 +3410,6 @@ function renderSignals(rows) {
       <td>${rsiCell(r.rsi14)}</td>
       <td><strong>${fmtVal(r.current_price, '$')}</strong></td>
       <td>${dayPctCell(r.day_pct_change)}</td>
-      <td>${_monitorRangeCell(r)}</td>
-      <td>${_monitorLiveCell(r)}</td>
-      <td>${_monitorAlertCell(r)}</td>
       <td>${fmtVal(r.ma10)}</td><td>${fmtVal(r.ma30)}</td>
       <td>${fmtVal(r.ma50)}</td><td>${fmtVal(r.ma100)}</td><td>${fmtVal(r.ma200)}</td>
       <td>${fmtVal(r.high_30d)}</td><td>${fmtVal(r.low_30d)}</td>
@@ -5789,6 +5801,12 @@ function loadJournal() {
   const f = document.getElementById('journal-frame');
   if (!f.getAttribute('src')) f.src = '/journal';
   else if (f.contentWindow) f.contentWindow.location.reload();
+}
+
+function loadChart() {
+  const f = document.getElementById('chart-frame');
+  if (!f.getAttribute('src')) f.src = '/chart';
+  else if (f.contentWindow && f.contentWindow.chartRefresh) f.contentWindow.chartRefresh(); // newest bars, view kept
 }
 
 function refreshCurrent() {

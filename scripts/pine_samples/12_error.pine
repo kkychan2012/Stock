@@ -1,0 +1,4 @@
+//@version=5
+indicator("Broken")
+x = ta.sma(close, 10
+plot(x)

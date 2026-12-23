@@ -1,0 +1,8 @@
+//@version=5
+strategy("SMA cross strategy", overlay=true)
+f = ta.sma(close, 10), s = ta.sma(close, 30)
+if ta.crossover(f, s)
+    strategy.entry("L", strategy.long)
+if ta.crossunder(f, s)
+    strategy.close("L")
+plot(f, "Fast"), plot(s, "Slow")

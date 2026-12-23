@@ -1,0 +1,17 @@
+//@version=5
+indicator("Functions, var, loops, arrays")
+f_avg(src, n) =>
+    sum = 0.0
+    for i = 0 to n - 1
+        sum += src[i]
+    sum / n
+var float cum = 0.0
+cum += close > close[1] ? volume : close < close[1] ? -volume : 0
+var a = array.new_float(0)
+array.push(a, close)
+if array.size(a) > 5
+    array.shift(a)
+plot(f_avg(close, 10), "LoopAvg")
+plot(cum, "OBV")
+plot(array.avg(a), "ArrAvg")
+plot(ta.obv, "TaObv")

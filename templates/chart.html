@@ -1,0 +1,940 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chart</title>
+<link rel="stylesheet" href="/static/vendor/codemirror-5.65.20/codemirror.css">
+<link rel="stylesheet" href="/static/vendor/codemirror-5.65.20/show-hint.css">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #f1f5f9; --surface: #ffffff; --border: #e2e8f0; --text: #1e293b; --muted: #64748b;
+    --accent: #2563eb; --green: #15803d; --red: #dc2626; --red-bg: #fee2e2; --amber: #b45309; --amber-bg: #fef3c7;
+    --blue-bg: #dbeafe;
+  }
+  html, body { height: 100%; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 13px;
+         color: var(--text); background: var(--surface); display: flex; flex-direction: column; overflow: hidden; }
+  header { border-bottom: 1px solid var(--border); padding: 7px 10px; display: flex; flex-wrap: wrap;
+           align-items: center; gap: 6px 10px; }
+  #sym-form input { width: 110px; font: inherit; font-weight: 700; font-size: 15px; text-transform: uppercase;
+                    border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; color: var(--text); }
+  #quote { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #quote b { font-size: 15px; margin-right: 6px; }
+  .up { color: var(--green); } .down { color: var(--red); }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .seg button { border: none; border-right: 1px solid var(--border); background: var(--surface); color: var(--muted);
+                font: inherit; font-weight: 600; padding: 5px 9px; cursor: pointer; }
+  .seg button:last-child { border-right: none; }
+  .btn { border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--muted);
+         font: inherit; font-weight: 600; padding: 5px 9px; cursor: pointer; text-decoration: none; }
+  .btn:hover, .seg button:hover { color: var(--accent); }
+  .on, .seg button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn.on:hover, .seg button.on:hover { color: #fff; }
+  .spacer { flex: 1; }
+  .msg { display: none; padding: 5px 12px; background: var(--amber-bg); color: var(--amber); }
+  .msg.err { background: var(--red-bg); color: var(--red); }
+  #work { flex: 1; display: flex; min-height: 0; }
+  #rail { width: 42px; border-right: 1px solid var(--border); display: flex; flex-direction: column; align-items: center;
+          gap: 2px; padding: 5px 0; overflow-y: auto; scrollbar-width: none; flex: none; }
+  #rail button { width: 32px; height: 32px; flex: none; border: 1px solid transparent; border-radius: 6px;
+                 background: none; cursor: pointer; color: var(--text); display: grid; place-items: center; }
+  #rail button:hover { background: var(--bg); }
+  #rail button.on { background: var(--accent); color: #fff; }
+  #rail svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+  #rail svg .dot { fill: currentColor; }
+  #rail hr { width: 24px; border: none; border-top: 1px solid var(--border); margin: 3px 0; }
+  #stage { position: relative; flex: 1; min-width: 0; }
+  #chart { position: absolute; inset: 0; }
+  #cover { position: absolute; inset: 0; display: none; place-items: center; background: rgba(255,255,255,.75);
+           color: var(--muted); font-size: 14px; z-index: 5; }
+  .pop { position: absolute; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+         box-shadow: 0 6px 24px rgba(15,23,42,.14); z-index: 20; display: none; }
+  #stylebar { top: 8px; left: 50%; transform: translateX(-50%); padding: 5px 8px; gap: 8px; align-items: center; }
+  #stylebar input[type=color] { width: 28px; height: 26px; border: none; background: none; cursor: pointer; }
+  select { font: inherit; border: 1px solid var(--border); border-radius: 6px; padding: 4px; background: #fff; color: var(--text); }
+  .panel { top: 8px; right: 70px; width: 330px; max-width: calc(100% - 20px); max-height: calc(100% - 20px);
+           overflow-y: auto; padding: 10px 12px; }
+  .panel h2 { font-size: 13px; margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center; }
+  .item { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--bg); }
+  .item label { flex: 1; display: flex; gap: 6px; align-items: center; cursor: pointer; min-width: 0; }
+  .item input[type=text] { width: 110px; font: inherit; border: 1px solid var(--border); border-radius: 5px; padding: 3px 6px; }
+  .item .sw { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+  .item button { border: none; background: none; cursor: pointer; color: var(--muted); font: inherit; font-size: 12px; }
+  .item button:hover { color: var(--accent); }
+  .hint { color: var(--muted); font-size: 12px; line-height: 1.45; margin: 6px 0; }
+  #pine-panel { width: 640px; }
+  #pine-lib { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+  #pine-list { flex: 1; min-width: 140px; }
+  #pine-name-form { display: none; gap: 6px; align-items: center; margin-bottom: 8px; }
+  #pine-name { flex: 1; min-width: 0; font: inherit; border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; color: var(--text); }
+  #pine-tabs { margin-bottom: 8px; }
+  #pine-code { height: 340px; min-height: 120px; resize: vertical; overflow: hidden; border: 1px solid var(--border); border-radius: 6px; }
+  #pine-code .CodeMirror { height: 100%; font: 12px/1.5 Consolas, 'Cascadia Mono', monospace; color: var(--text); }
+  .pine-error-line { background: var(--red-bg); }
+  .CodeMirror-hints { z-index: 30; font: 12px/1.5 Consolas, 'Cascadia Mono', monospace; }
+  .pine-args { color: var(--muted); margin-left: 2px; }
+  .CodeMirror-hint-active .pine-args { color: #dbeafe; }
+  #pine-settings { display: none; }
+  #pine-settings h3 { font-size: 12px; color: var(--muted); margin: 10px 0 2px; }
+  #pine-settings > .btn { margin-top: 10px; }
+  .pine-set { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--bg); }
+  .pine-set label { flex: 1; min-width: 120px; }
+  .pine-set input:not([type=checkbox], [type=color], [type=range]), .pine-set select, .pine-set textarea { width: 190px; font: inherit;
+    border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; color: var(--text); background: #fff; }
+  .pine-color { display: flex; gap: 8px; align-items: center; width: 190px; }
+  .pine-color input[type=color] { width: 34px; height: 26px; border: none; background: none; cursor: pointer; }
+  .pine-color input[type=range] { flex: 1; min-width: 0; }
+  .pine-tip { color: var(--muted); }
+  .pine-need { flex-basis: 100%; color: var(--red); font-size: 12px; text-align: right; }
+  .pine-need:empty { display: none; }
+  #pine-bar { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+  #pine-out { margin-top: 8px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #pine-out.err { color: var(--red); }
+  @media (max-width: 760px) { .panel { right: 10px; } }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .bad { border-color: var(--red) !important; }
+</style>
+</head>
+<body>
+<header>
+  <form id="sym-form"><input id="sym" list="sym-list" autocomplete="off" spellcheck="false" aria-label="Ticker"
+    title="Type a ticker and press Enter (any Yahoo symbol: AAPL, 0700.HK, ^GSPC)"><datalist id="sym-list"></datalist></form>
+  <span id="quote"></span>
+  <span class="seg" id="periods">
+    <button data-p="day" title="Daily bars">D</button><button data-p="week" title="Weekly bars">W</button><button data-p="month" title="Monthly bars">M</button>
+  </span>
+  <span class="seg" id="ranges" title="Visible range">
+    <button data-m="3">3M</button><button data-m="6">6M</button><button data-m="12">1Y</button><button data-m="36">3Y</button><button data-m="60">5Y</button>
+  </span>
+  <select id="ctype" aria-label="Chart style">
+    <option value="candle_solid">Candles</option><option value="candle_up_stroke">Hollow candles</option>
+    <option value="ohlc">OHLC bars</option><option value="area">Area</option>
+  </select>
+  <button class="btn" id="log" title="Logarithmic price scale">Log</button>
+  <select id="step" aria-label="Price step" title="Gap between prices on the scale. A bigger step is used when the lines would not fit.">
+    <option value="0">Step: auto</option><option value="1">Step: 1</option><option value="2">Step: 2</option><option value="5">Step: 5</option>
+    <option value="10">Step: 10</option><option value="20">Step: 20</option><option value="50">Step: 50</option><option value="100">Step: 100</option>
+  </select>
+  <button class="btn" id="ind-btn">Indicators</button>
+  <button class="btn" id="pine-btn" title="Write and run Pine Script indicators (v5 / v6)">Pine</button>
+  <button class="btn" id="draw-btn">Drawings (0)</button>
+  <span class="spacer"></span>
+  <button class="btn" id="shot" title="Save the chart as a PNG image">Save image</button>
+  <button class="btn" id="refresh" title="Get the latest prices from Yahoo (~15 min delayed)">&#8635; Refresh</button>
+  <a class="btn" id="dash-link" href="/">&larr; Dashboard</a>
+</header>
+<div class="msg" id="msg" role="status"></div>
+<div id="work">
+  <nav id="rail" aria-label="Drawing tools"></nav>
+  <div id="stage">
+    <div id="chart"></div>
+    <div id="cover"></div>
+    <div class="pop" id="stylebar">
+      <input type="color" id="st-color" title="Colour" aria-label="Colour">
+      <select id="st-size" title="Thickness" aria-label="Thickness"><option value="1">1 px</option><option value="2">2 px</option><option value="3">3 px</option><option value="4">4 px</option></select>
+      <select id="st-dash" title="Line style" aria-label="Line style"><option value="solid">Solid</option><option value="dashed">Dashed</option></select>
+      <button class="btn" id="st-text">Edit text</button>
+      <button class="btn" id="st-lock" title="Lock in place (unlock from the Drawings list)">Lock</button>
+      <button class="btn" id="st-del" title="Delete (Del key)">Delete</button>
+    </div>
+    <div class="pop panel" id="ind-panel"></div>
+    <div class="pop panel" id="draw-panel"></div>
+    <div class="pop panel" id="pine-panel">
+      <h2>Pine Script <button class="btn" id="pine-close">Close</button></h2>
+      <div id="pine-lib">
+        <select id="pine-list" aria-label="Saved scripts"></select>
+        <button class="btn" id="pine-new">New</button>
+        <button class="btn" id="pine-save" title="Ctrl+S">Save</button>
+        <button class="btn" id="pine-copy" title="Save under a new name">Save as</button>
+        <button class="btn" id="pine-rename">Rename</button>
+        <button class="btn" id="pine-delete">Delete</button>
+      </div>
+      <form id="pine-name-form"><input id="pine-name" maxlength="80" autocomplete="off" aria-label="Script name" placeholder="Script name">
+        <button class="btn on" id="pine-name-ok">Save</button><button class="btn" type="button" id="pine-name-cancel">Cancel</button></form>
+      <div class="seg" id="pine-tabs"><button data-t="code" class="on">Code</button><button data-t="settings">Settings</button></div>
+      <div id="pine-code"></div>
+      <div id="pine-settings"></div>
+      <div id="pine-bar"><button class="btn on" id="pine-run" title="Ctrl+Enter">Run</button><button class="btn" id="pine-remove">Remove from chart</button></div>
+      <div id="pine-out" role="status"></div>
+    </div>
+  </div>
+</div>
+
+<script src="/static/vendor/klinecharts-10.1.0/klinecharts.min.js"></script>
+<script src="/static/vendor/codemirror-5.65.20/codemirror.js"></script>
+<script src="/static/vendor/codemirror-5.65.20/simple.js"></script>
+<script src="/static/vendor/codemirror-5.65.20/closebrackets.js"></script>
+<script src="/static/vendor/codemirror-5.65.20/matchbrackets.js"></script>
+<script src="/static/vendor/codemirror-5.65.20/comment.js"></script>
+<script src="/static/vendor/codemirror-5.65.20/show-hint.js"></script>
+<script src="/static/chart/pine_render.js"></script>
+<script src="/static/chart/pine_editor.js"></script>
+<script src="/static/chart/pine_settings.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const K = klinecharts;
+const UP = '#15803d', DOWN = '#dc2626';
+
+// ───────────── API ─────────────
+async function api(url, method, body) {
+  const r = await fetch(url, {method: method || 'GET',
+    headers: body ? {'Content-Type': 'application/json'} : {}, body: body ? JSON.stringify(body) : undefined});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(j.error || `Server error ${r.status}`), {status: r.status});
+  return j;
+}
+function msg(text, err) {
+  $('msg').textContent = text || '';
+  $('msg').className = 'msg' + (err ? ' err' : '');
+  $('msg').style.display = text ? 'block' : 'none';
+}
+
+// ───────────── Indicators (own RSI / MACD / ATR: same formulas as TradingView) ─────────────
+function rma(vals, n) {                       // Wilder's moving average, seeded with the simple mean
+  let sum = 0, prev = null, seen = 0;
+  return vals.map(v => {
+    if (v == null) return null;
+    seen++;
+    if (seen < n) { sum += v; return null; }
+    prev = seen === n ? (sum + v) / n : (prev * (n - 1) + v) / n;
+    return prev;
+  });
+}
+function ema(vals, n) {
+  const k = 2 / (n + 1);
+  let sum = 0, prev = null, seen = 0;
+  return vals.map(v => {
+    if (v == null) return null;
+    seen++;
+    if (seen < n) { sum += v; return null; }
+    prev = seen === n ? (sum + v) / n : v * k + prev * (1 - k);
+    return prev;
+  });
+}
+const und = v => v == null ? undefined : v;
+K.registerIndicator({
+  name: 'RSI', shortName: 'RSI', precision: 2, calcParams: [14], figures: [{key: 'rsi1', title: 'RSI14: ', type: 'line'}],
+  regenerateFigures: ps => ps.map((p, i) => ({key: 'rsi' + (i + 1), title: `RSI${p}: `, type: 'line'})),
+  calc: (d, ind) => {
+    const chg = d.map((b, i) => i ? b.close - d[i - 1].close : null);
+    const cols = ind.calcParams.map(n => {
+      const u = rma(chg.map(c => c == null ? null : Math.max(c, 0)), n);
+      const l = rma(chg.map(c => c == null ? null : Math.max(-c, 0)), n);
+      return u.map((x, i) => x == null ? undefined : l[i] === 0 ? 100 : 100 - 100 / (1 + x / l[i]));
+    });
+    return d.map((_, i) => Object.fromEntries(cols.map((c, j) => ['rsi' + (j + 1), c[i]])));
+  },
+  // 70 / 30 guide lines
+  draw: ({ctx, bounding, yAxis}) => {
+    ctx.save(); ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1; ctx.setLineDash([4, 4]);
+    for (const v of [30, 70]) {
+      const y = Math.round(yAxis.convertToPixel(v)) + .5;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(bounding.width, y); ctx.stroke();
+    }
+    ctx.restore();
+    return false;
+  },
+});
+K.registerIndicator({
+  name: 'MACD', shortName: 'MACD', precision: 3, calcParams: [12, 26, 9],
+  figures: [
+    {key: 'macd', title: 'MACD: ', type: 'line'}, {key: 'signal', title: 'Signal: ', type: 'line'},
+    {key: 'hist', title: 'Hist: ', type: 'bar', baseValue: 0, styles: ({data}) => {
+      const c = data.current?.hist ?? 0, p = data.prev?.hist ?? 0;
+      return {style: 'fill', color: c >= 0 ? (c >= p ? '#16a34a' : '#86efac') : (c <= p ? '#dc2626' : '#fca5a5')};
+    }}],
+  calc: (d, ind) => {
+    const [f, s, g] = ind.calcParams, close = d.map(b => b.close);
+    const ef = ema(close, f), es = ema(close, s);
+    const m = ef.map((x, i) => x == null || es[i] == null ? null : x - es[i]);
+    const sig = ema(m, g);
+    return d.map((_, i) => ({macd: und(m[i]), signal: und(sig[i]), hist: sig[i] == null ? undefined : m[i] - sig[i]}));
+  },
+});
+K.registerIndicator({
+  name: 'ATR', shortName: 'ATR', precision: 2, calcParams: [14], figures: [{key: 'atr', title: 'ATR: ', type: 'line'}],
+  calc: (d, ind) => rma(d.map((b, i) => i ? Math.max(b.high, d[i - 1].close) - Math.min(b.low, d[i - 1].close)
+                                          : b.high - b.low), ind.calcParams[0]).map(v => ({atr: und(v)})),
+});
+
+// name, label, default params (null = no parameters), on the price chart?, fixed number of params?
+const CATALOG = [
+  ['MA', 'Moving average', [21, 50, 150, 200], true], ['EMA', 'Exponential MA', [10, 21], true],
+  ['BOLL', 'Bollinger Bands', [20, 2], true, 2], ['SAR', 'Parabolic SAR', [2, 2, 20], true, 3],
+  ['VOL', 'Volume + average', [50], false], ['RSI', 'RSI', [14], false], ['MACD', 'MACD', [12, 26, 9], false, 3],
+  ['ATR', 'Average True Range', [14], false, 1], ['KDJ', 'Stochastic (KDJ)', [9, 3, 3], false, 3],
+  ['DMI', 'DMI / ADX', [14, 6], false, 2], ['CCI', 'CCI', [20], false, 1], ['OBV', 'On-Balance Volume', [30], false, 1],
+  ['WR', 'Williams %R', [14], false], ['ROC', 'Rate of Change', [12, 6], false, 2],
+].map(([name, label, params, main, fixed]) => ({name, label, params, main, fixed}));
+
+// ───────────── Drawing tools ─────────────
+K.registerOverlay({
+  name: 'rectangle', totalStep: 3, needDefaultPointFigure: true, needDefaultXAxisFigure: true, needDefaultYAxisFigure: true,
+  createPointFigures: ({coordinates: c, overlay}) => {
+    if (c.length < 2) return [];
+    const color = overlay.styles?.line?.color || '#2563eb';
+    return [{type: 'polygon', attrs: {coordinates: [c[0], {x: c[1].x, y: c[0].y}, c[1], {x: c[0].x, y: c[1].y}]},
+             styles: {style: 'stroke_fill', color: color + '22', borderColor: color, borderSize: overlay.styles?.line?.size || 1,
+                      borderStyle: overlay.styles?.line?.style || 'solid', borderDashedValue: [6, 4]}}];
+  },
+});
+K.registerOverlay({
+  name: 'textNote', totalStep: 2, needDefaultPointFigure: true, needDefaultXAxisFigure: true, needDefaultYAxisFigure: true,
+  createPointFigures: ({coordinates: c, overlay}) => [{type: 'text',
+    attrs: {x: c[0].x, y: c[0].y - 8, text: String(overlay.extendData ?? 'Text'), baseline: 'bottom', align: 'left'},
+    styles: {style: 'fill', color: '#fff', backgroundColor: overlay.styles?.line?.color || '#2563eb', size: 12,
+             borderRadius: 4, paddingLeft: 6, paddingRight: 6, paddingTop: 4, paddingBottom: 4}}],
+});
+// Price range: box between two clicks with the change in price, % and bars (first click = start)
+K.registerOverlay({
+  name: 'priceRange', totalStep: 3, needDefaultPointFigure: true, needDefaultXAxisFigure: true, needDefaultYAxisFigure: true,
+  createPointFigures: ({chart, coordinates: c, overlay, bounding}) => {
+    if (c.length < 2) return [];
+    const line = overlay.styles?.line || {}, color = line.color || '#2563eb', [a, b] = overlay.points;
+    const stroke = {color, size: line.size || 1, style: line.style || 'solid', dashedValue: [6, 4]};
+    const mid = (c[0].x + c[1].x) / 2, up = b.value >= a.value, tip = c[1].y, h = tip < c[0].y ? 7 : -7;
+    const seg = (...pts) => ({type: 'line', ignoreEvent: false, attrs: {coordinates: pts}, styles: stroke});
+    const out = [
+      {type: 'polygon', attrs: {coordinates: [c[0], {x: c[1].x, y: c[0].y}, c[1], {x: c[0].x, y: c[1].y}]},
+       styles: {style: 'fill', color: color + '22'}},
+      seg({x: c[0].x, y: c[0].y}, {x: c[1].x, y: c[0].y}), seg({x: c[0].x, y: tip}, {x: c[1].x, y: tip}),
+      seg({x: mid, y: c[0].y}, {x: mid, y: tip})];
+    if (Math.abs(tip - c[0].y) > 10)
+      out.push({...seg({x: mid - 5, y: tip + h}, {x: mid, y: tip}, {x: mid + 5, y: tip + h}), styles: {...stroke, style: 'solid'}});
+    // label beyond the arrow tip, or inside the box when there is no room for it
+    let above = tip <= c[0].y;
+    if (above && tip < 34) above = false; else if (!above && tip > bounding.height - 34) above = true;
+    out.push({type: 'text', attrs: {x: mid, y: tip + (above ? -8 : 8), text: rangeText(a, b, barsBetween(chart, c), chart.getSymbol()?.pricePrecision ?? 2),
+              align: 'center', baseline: above ? 'bottom' : 'top'},
+      styles: {style: 'fill', color: '#fff', backgroundColor: up ? '#16a34a' : '#dc2626', size: 12, borderRadius: 4,
+               paddingLeft: 6, paddingRight: 6, paddingTop: 4, paddingBottom: 4}});
+    return out;
+  },
+});
+// counted on screen: points loaded from the database have no bar index of their own
+function barsBetween(chart, c) {
+  const s = chart.getBarSpace();
+  return Math.round((c[1].x - c[0].x) / (typeof s === 'number' ? s : s.bar));
+}
+function rangeText(a, b, n, digits) {
+  const d = b.value - a.value, sign = d > 0 ? '+' : d < 0 ? '−' : '', f = (v, n) => sign + Math.abs(v).toFixed(n);
+  return f(d, digits) + (a.value > 0 ? ` (${f(d / a.value * 100, 2)}%)` : '')
+    + `, ${n} bar${Math.abs(n) === 1 ? '' : 's'}`;
+}
+const svg = s => `<svg viewBox="0 0 24 24">${s}</svg>`;
+const dot = (x, y) => `<circle class="dot" cx="${x}" cy="${y}" r="1.8"/>`;
+const TOOLS = [
+  ['segment', 'Trendline', svg(`<path d="M5 19 19 5"/>${dot(5, 19)}${dot(19, 5)}`)],
+  ['rayLine', 'Ray (extends one way)', svg(`<path d="M4 20 21 3"/>${dot(4, 20)}${dot(12, 12)}`)],
+  ['straightLine', 'Extended line (both ways)', svg(`<path d="M2 22 22 2"/>${dot(8, 16)}${dot(16, 8)}`)],
+  ['horizontalStraightLine', 'Horizontal line', svg(`<path d="M2 12h20"/>${dot(12, 12)}`)],
+  ['horizontalRayLine', 'Horizontal ray (2 clicks)', svg(`<path d="M5 12h17"/>${dot(5, 12)}`)],
+  ['verticalStraightLine', 'Vertical line', svg(`<path d="M12 2v20"/>${dot(12, 12)}`)],
+  null,
+  ['parallelStraightLine', 'Parallel lines (3 clicks)', svg('<path d="M3 15 17 3M7 21 21 9"/>')],
+  ['priceChannelLine', 'Price channel (3 clicks)', svg('<path d="M3 13 15 3M6 17 18 7M9 21 21 11"/>')],
+  ['fibonacciLine', 'Fibonacci retracement', svg('<path d="M3 4h18M3 9h18M3 13h18M3 20h18"/>')],
+  ['rectangle', 'Rectangle', svg(`<path d="M5 6h14v12H5z"/>${dot(5, 6)}${dot(19, 18)}`)],
+  ['priceRange', 'Price range (2 clicks)', svg(`<path d="M4 4h16M4 20h16M12 20V5M8.5 8.5 12 5l3.5 3.5"/>${dot(4, 20)}${dot(20, 4)}`)],
+  ['brush', 'Brush (hold and draw)', svg('<path d="M3 17c4-10 6 4 10-4s5-6 8-7"/>')],
+  ['textNote', 'Text note', svg('<path d="M5 6V4h14v2M12 4v16M9 20h6"/>')],
+];
+const TOOL_LABEL = Object.fromEntries(TOOLS.filter(Boolean).map(t => [t[0], t[1].replace(/ \(.*/, '')]));
+
+// ───────────── State ─────────────
+const S = {ticker: null, period: 'day', bars: [], seq: 0, push: null, currency: null,
+           draw: null, selected: null, drawings: new Map() /* overlay id -> record */};
+let cfg = {ticker: 'AAPL', period: 'day', type: 'candle_solid', log: false, step: 10, magnet: true,
+           style: {color: '#2563eb', size: 2, dash: 'solid'},
+           indicators: [{name: 'MA', params: [21, 50, 150, 200]}, {name: 'VOL', params: [50]}]};
+let cfgTimer = null;
+function saveCfg() {
+  clearTimeout(cfgTimer);
+  cfgTimer = setTimeout(() => api('/api/chart/settings', 'POST', {page: cfg})
+    .catch(e => msg('Chart settings were not saved: ' + e.message, true)), 400);
+}
+
+// ───────────── Dates right of the last bar ─────────────
+// On daily bars the library counts one CALENDAR day per future slot. Drawings are stored with
+// real weekdays instead, so a line that ends in the future keeps its slope as new bars arrive.
+const DAY = 864e5;
+const isWeekend = ts => [0, 6].includes(new Date(ts).getUTCDay());
+const lastTs = () => S.bars.length ? S.bars[S.bars.length - 1].timestamp : Infinity;
+function toRealDate(ts) {
+  const last = lastTs();
+  if (S.period !== 'day' || !(ts > last)) return ts;
+  let n = Math.round((ts - last) / DAY), t = last;
+  while (n > 0) { t += DAY; if (!isWeekend(t)) n--; }
+  return t;
+}
+function toSlot(ts) {
+  const last = lastTs();
+  if (S.period !== 'day' || !(ts > last)) return ts;
+  let n = 0;
+  for (let t = last + DAY; t <= ts; t += DAY) if (!isWeekend(t)) n++;
+  return last + n * DAY;
+}
+const toChart = pts => pts.map(p => p.timestamp == null ? {...p} : {...p, timestamp: toSlot(p.timestamp)});
+
+// ───────────── Chart ─────────────
+const chart = K.init('chart', {
+  timezone: 'UTC',                     // bars are stamped 00:00 UTC of the session date
+  formatter: {formatDate: ({timestamp, template, type}) => {
+    const [y, m, d] = new Date(toRealDate(timestamp)).toISOString().slice(0, 10).split('-');
+    return (type === 'xAxis' ? template : 'YYYY-MM-DD').replace('YYYY', y).replace('MM', m).replace('DD', d);
+  }},
+  layout: {barSpaceLimit: {min: 0.5, max: 60}, yAxis: {position: 'left'}},   // price scale on the left
+  styles: {
+    grid: {horizontal: {color: '#dbe7ee', style: 'solid', size: 1}, vertical: {color: '#dbe7ee', style: 'solid', size: 1}},
+    candle: {
+      bar: {compareRule: 'current_open', upColor: UP, downColor: DOWN, noChangeColor: '#64748b', upBorderColor: UP,
+            downBorderColor: DOWN, noChangeBorderColor: '#64748b', upWickColor: UP, downWickColor: DOWN, noChangeWickColor: '#64748b'},
+      priceMark: {last: {upColor: UP, downColor: DOWN, noChangeColor: '#64748b'}},
+    },
+  },
+});
+(function sans(o) {                    // every label in the page's font
+  for (const k in o) { if (k === 'family') o[k] = 'Segoe UI, Roboto, sans-serif'; else if (o[k] && typeof o[k] === 'object') sans(o[k]); }
+  return o;
+})(chart.getStyles());
+chart.setDataLoader({
+  getBars: ({type, callback}) => callback(type === 'init' ? S.bars : [], false),
+  subscribeBar: ({callback}) => { S.push = callback; },
+  unsubscribeBar: () => { S.push = null; },
+});
+new ResizeObserver(() => chart.resize()).observe($('chart'));
+
+function showQuote() {
+  const n = S.bars.length, q = $('quote');
+  q.textContent = '';
+  if (!n) return;
+  const last = S.bars[n - 1], prev = S.bars[n - 2], b = document.createElement('b'), c = document.createElement('span');
+  const dp = last.close < 1 ? 4 : 2;
+  b.textContent = last.close.toFixed(dp) + (S.currency ? ' ' + S.currency : '');
+  if (prev) {
+    const d = last.close - prev.close;
+    c.className = d >= 0 ? 'up' : 'down';
+    c.textContent = `${d >= 0 ? '+' : ''}${d.toFixed(dp)} (${d >= 0 ? '+' : ''}${(d / prev.close * 100).toFixed(2)}%)`;
+    c.title = {day: 'vs previous day', week: 'vs previous week', month: 'vs previous month'}[S.period];
+  }
+  q.append(b, c);
+}
+function markButtons() {
+  document.querySelectorAll('#periods button').forEach(b => b.classList.toggle('on', b.dataset.p === S.period));
+  $('log').classList.toggle('on', cfg.log);
+  $('ctype').value = cfg.type; $('step').value = cfg.step;
+}
+const barsUrl = extra => `/api/chart/bars?ticker=${encodeURIComponent(S.ticker)}&period=${S.period}${extra || ''}`;
+
+async function load(ticker, period, force) {
+  const seq = ++S.seq;
+  cancelDraw(); select(null);
+  S.ticker = ticker; S.period = period;
+  $('sym').value = ticker;
+  markButtons();
+  $('cover').textContent = `Loading ${ticker}…`; $('cover').style.display = 'grid';
+  msg('');
+  try {
+    const d = await api(barsUrl(force ? '&refresh=1' : ''));
+    if (seq !== S.seq) return;                       // another ticker was picked meanwhile
+    S.ticker = d.ticker;
+    // after the bars: a re-adjustment may just have moved the stored drawings
+    const draws = await api(`/api/chart/drawings?ticker=${encodeURIComponent(d.ticker)}`);
+    if (seq !== S.seq) return;
+    S.bars = d.bars; S.currency = d.currency;
+    clearOverlays(); PineRender.blank();             // the old symbol's Pine output must not stay on screen
+    chart.setSymbol({ticker: d.ticker, pricePrecision: d.bars.length && d.bars[d.bars.length - 1].close < 1 ? 4 : 2, volumePrecision: 0});
+    chart.setPeriod({type: period, span: 1});
+    chart.resetData();
+    draws.forEach(addSaved);
+    renderDrawings(); showQuote();
+    if (pine.on) runPine();
+    $('sym').value = d.ticker;
+    document.title = d.ticker + ' chart';
+    history.replaceState(null, '', `/chart/${encodeURIComponent(d.ticker)}${period === 'day' ? '' : '?p=' + period}`);
+    if (d.warning) msg(d.warning);
+    if (cfg.ticker !== d.ticker || cfg.period !== period) { cfg.ticker = d.ticker; cfg.period = period; saveCfg(); }
+    $('cover').style.display = 'none';
+  } catch (e) {
+    if (seq !== S.seq) return;
+    S.bars = []; clearOverlays(); PineRender.blank(); chart.resetData(); renderDrawings(); showQuote();
+    $('cover').textContent = `Could not load ${ticker}`;
+    msg(e.message, true);
+  }
+}
+
+// Newest bars without moving the view (drawings and zoom untouched)
+async function poll(force) {
+  if (!S.bars.length || S.draw) return;
+  const seq = S.seq;
+  try {
+    const d = await api(barsUrl(force ? '&refresh=1' : ''));
+    if (seq !== S.seq || !S.push || S.draw) return;
+    const old = S.bars, last = old[old.length - 1], prev = old[old.length - 2];
+    const same = prev && d.bars.find(b => b.timestamp === prev.timestamp);
+    if (d.source === 'full' || (same && Math.abs(same.close / prev.close - 1) > .003)) return load(S.ticker, S.period);
+    S.bars = d.bars; S.currency = d.currency;
+    d.bars.filter(b => b.timestamp >= last.timestamp).forEach(b => S.push(b));
+    if (d.bars.length !== old.length)                // future slots moved: put the drawings back on their dates
+      for (const [id, r] of S.drawings) chart.overrideOverlay({id, points: toChart(r.points)});
+    showQuote();
+    if (pine.on) runPine();
+    msg(d.warning);
+  } catch (e) { if (force) msg('Refresh failed: ' + e.message, true); }
+}
+setInterval(() => { if (!document.hidden) poll(); }, 5 * 60 * 1000);
+window.chartRefresh = () => { chart.resize(); poll(); };       // called by the dashboard tab
+
+function showRange(months) {
+  const perMonth = {day: 21, week: 4.35, month: 1}[S.period];
+  const width = chart.getSize('candle_pane', 'main')?.width || $('chart').clientWidth;
+  const n = Math.min(S.bars.length, months * perMonth);
+  if (!n) return;
+  chart.setOffsetRightDistance(60);
+  chart.setBarSpace(Math.min(60, Math.max(.5, (width - 60) / n)));
+  chart.scrollToRealTime();
+}
+
+// ───────────── Drawings ─────────────
+const overlayStyles = s => ({
+  line: {color: s.color, size: s.size, style: s.dash, dashedValue: [6, 4]},
+  point: {color: s.color, borderColor: s.color + '55', activeColor: s.color, activeBorderColor: s.color + '55'},
+  text: {backgroundColor: s.color},
+});
+const handlers = {
+  onSelected: e => select(e.overlay.id),
+  onClick: e => { if (S.selected !== e.overlay.id) select(e.overlay.id); },
+  onDeselected: e => { if (S.selected === e.overlay.id) select(null); },
+  onRightClick: e => { e.preventDefault?.(); },                // library default: delete on right click
+  onPressedMoveEnd: e => savePoints(e.overlay),
+  onDoubleClick: e => { if (e.overlay.name === 'textNote') editText(e.overlay.id); },
+};
+const overlayById = id => chart.getOverlays({id})[0];
+const points = o => o.points.map(p => ({timestamp: p.timestamp == null ? undefined : toRealDate(p.timestamp), value: p.value}));
+
+function addSaved(d) {
+  const id = 'db' + d.id;
+  chart.createOverlay({id, name: d.name, points: toChart(d.points), styles: overlayStyles(d.styles || cfg.style),
+    extendData: d.extend_data, lock: d.locked, visible: d.visible, mode: cfg.magnet ? 'weak_magnet' : 'normal', ...handlers});
+  S.drawings.set(id, {name: d.name, points: d.points, style: d.styles || {...cfg.style}, text: d.extend_data, locked: d.locked,
+                      visible: d.visible, db: Promise.resolve(d.id)});
+}
+function clearOverlays() { chart.removeOverlay(); S.drawings.clear(); }
+
+function startDraw(tool) {
+  const again = S.draw && S.draw.tool === tool;
+  cancelDraw(); select(null);
+  if (again || !S.bars.length) return;
+  let text = null;
+  if (tool === 'textNote') { text = (prompt('Note text') || '').trim(); if (!text) return; }
+  const style = {...cfg.style, ...(tool === 'fibonacciLine' ? {size: 1} : {})};
+  const id = chart.createOverlay({name: tool, styles: overlayStyles(style), extendData: text,
+    mode: cfg.magnet ? 'weak_magnet' : 'normal', ...handlers,
+    onDrawEnd: e => {
+      S.draw = null; markTools();
+      const o = e.overlay, rec = {name: tool, points: points(o), style, text, locked: false, visible: true};
+      rec.db = api('/api/chart/drawings', 'POST', {ticker: S.ticker, name: tool, points: rec.points, styles: style, extend_data: text})
+        .then(d => d.id);
+      rec.db.catch(err => msg('This drawing was not saved: ' + err.message, true));
+      S.drawings.set(o.id, rec);
+      renderDrawings(); select(o.id);              // the library shows it selected but sends no onSelected
+    }});
+  S.draw = {tool, id}; markTools();
+}
+function cancelDraw() {
+  if (S.draw) { chart.removeOverlay({id: S.draw.id}); S.draw = null; markTools(); }
+}
+async function update(id, body) {
+  const rec = S.drawings.get(id);
+  if (!rec) return;
+  try { await api('/api/chart/drawings/' + await rec.db, 'PUT', body); }
+  catch (e) { msg('Change was not saved: ' + e.message, true); }
+}
+function savePoints(o) {
+  const rec = S.drawings.get(o.id);
+  if (rec) { rec.points = points(o); update(o.id, {points: rec.points}); }
+}
+async function removeDrawing(id) {
+  const rec = S.drawings.get(id);
+  if (!rec) return;
+  if (S.selected === id) select(null);
+  try {
+    const dbId = await rec.db.catch(() => null);       // null = it never reached the server
+    if (dbId != null) await api('/api/chart/drawings/' + dbId, 'DELETE');
+    chart.removeOverlay({id}); S.drawings.delete(id); renderDrawings();
+  } catch (e) { msg('Could not delete the drawing: ' + e.message, true); }
+}
+function editText(id) {
+  const rec = S.drawings.get(id), t = rec && (prompt('Note text', rec.text || '') || '').trim();
+  if (!t) return;
+  rec.text = t; chart.overrideOverlay({id, extendData: t}); update(id, {extend_data: t}); renderDrawings();
+}
+function select(id) {
+  S.selected = id && S.drawings.has(id) ? id : null;
+  const rec = S.selected && S.drawings.get(S.selected);
+  $('stylebar').style.display = rec ? 'flex' : 'none';
+  if (!rec) return;
+  $('st-color').value = rec.style.color; $('st-size').value = rec.style.size; $('st-dash').value = rec.style.dash;
+  $('st-text').style.display = rec.name === 'textNote' ? '' : 'none';
+}
+function restyle() {
+  const rec = S.drawings.get(S.selected);
+  if (!rec) return;
+  rec.style = {color: $('st-color').value, size: +$('st-size').value, dash: $('st-dash').value};
+  chart.overrideOverlay({id: S.selected, styles: overlayStyles(rec.style)});
+  update(S.selected, {styles: rec.style});
+  cfg.style = {...rec.style}; saveCfg();               // the next drawing starts with this style
+  renderDrawings();
+}
+function setFlag(id, key, val) {
+  const rec = S.drawings.get(id);
+  rec[key] = val;
+  chart.overrideOverlay({id, [key === 'locked' ? 'lock' : 'visible']: val});
+  if (S.selected === id) select(null);
+  update(id, {[key]: val}); renderDrawings();
+}
+function el(tag, props, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
+function renderDrawings() {
+  $('draw-btn').textContent = `Drawings (${S.drawings.size})`;
+  const p = $('draw-panel');
+  p.replaceChildren(el('h2', {}, 'Drawings on ' + (S.ticker || ''), el('button', {className: 'btn', textContent: 'Close', onclick: () => togglePanel()})));
+  if (!S.drawings.size) p.append(el('div', {className: 'hint', textContent: 'None yet. Pick a tool on the left, then click on the chart.'}));
+  for (const [id, r] of S.drawings) {
+    const sw = el('span', {className: 'sw'}); sw.style.background = r.style.color;
+    p.append(el('div', {className: 'item'}, sw,
+      el('label', {textContent: (TOOL_LABEL[r.name] || r.name) + (r.text ? `: ${r.text}` : '')}),
+      el('button', {textContent: r.visible ? 'Hide' : 'Show', onclick: () => setFlag(id, 'visible', !r.visible)}),
+      el('button', {textContent: r.locked ? 'Unlock' : 'Lock', onclick: () => setFlag(id, 'locked', !r.locked)}),
+      el('button', {textContent: 'Delete', onclick: () => removeDrawing(id)})));
+  }
+  if (S.drawings.size) p.append(el('div', {className: 'hint'}, el('button', {className: 'btn', textContent: 'Delete all', onclick: async () => {
+    if (!confirm(`Delete all ${S.drawings.size} drawings on ${S.ticker}? This cannot be undone.`)) return;
+    try { await api('/api/chart/drawings?ticker=' + encodeURIComponent(S.ticker), 'DELETE'); select(null); clearOverlays(); renderDrawings(); }
+    catch (e) { msg('Could not delete: ' + e.message, true); }
+  }})));
+}
+
+// ───────────── Tool rail ─────────────
+function markTools() {
+  document.querySelectorAll('#rail [data-tool]').forEach(b => b.classList.toggle('on', S.draw?.tool === b.dataset.tool));
+  $('magnet').classList.toggle('on', cfg.magnet);
+}
+for (const t of TOOLS) {
+  if (!t) { $('rail').append(el('hr', {})); continue; }
+  const b = el('button', {title: t[1], innerHTML: t[2], onclick: () => startDraw(t[0])});
+  b.dataset.tool = t[0]; b.setAttribute('aria-label', t[1]);
+  $('rail').append(b);
+}
+$('rail').append(el('hr', {}), el('button', {id: 'magnet', title: 'Magnet: snap to open / high / low / close',
+  innerHTML: svg('<path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4zM6 8h4M14 8h4"/>'), onclick: () => {
+    cfg.magnet = !cfg.magnet; markTools(); saveCfg();
+    for (const id of S.drawings.keys()) chart.overrideOverlay({id, mode: cfg.magnet ? 'weak_magnet' : 'normal'});
+  }}));
+$('magnet').setAttribute('aria-label', 'Magnet');
+
+// ───────────── Indicators panel ─────────────
+function applyIndicators() {
+  chart.removeIndicator();
+  for (const c of CATALOG) {
+    const on = cfg.indicators.find(i => i.name === c.name);
+    if (on) chart.createIndicator({name: c.name, calcParams: on.params, ...(c.main ? {paneId: 'candle_pane'} : {})}, true);
+  }
+  PineRender.restore(S.bars);
+}
+function parseParams(text, c) {
+  const v = text.split(/[\s,]+/).filter(Boolean).map(Number);
+  return v.length && v.length <= 8 && v.every(x => x > 0 && x <= 1000 && (c.name === 'BOLL' || Number.isInteger(x)))
+      && (!c.fixed || v.length === c.fixed) ? v : null;
+}
+function renderIndicators() {
+  const p = $('ind-panel');
+  p.replaceChildren(el('h2', {}, 'Indicators', el('button', {className: 'btn', textContent: 'Close', onclick: () => togglePanel()})));
+  for (const c of CATALOG) {
+    const cur = cfg.indicators.find(i => i.name === c.name);
+    const box = el('input', {type: 'checkbox', checked: !!cur});
+    const par = el('input', {type: 'text', value: (cur?.params || c.params).join(', '), title: 'Periods, separated by commas'});
+    par.setAttribute('aria-label', c.label + ' settings');
+    const apply = () => {
+      const v = parseParams(par.value, c);
+      par.classList.toggle('bad', !v);
+      if (!v) return;
+      cfg.indicators = cfg.indicators.filter(i => i.name !== c.name);
+      if (box.checked) cfg.indicators.push({name: c.name, params: v});
+      applyIndicators(); saveCfg();
+    };
+    box.onchange = apply; par.onchange = apply;
+    p.append(el('div', {className: 'item'}, el('label', {}, box, c.label), par));
+  }
+  p.append(el('div', {className: 'hint', textContent: 'MA, EMA, RSI and volume average take several periods, e.g. "21, 50, 200". Drag the line between panes to resize them.'}));
+}
+function togglePanel(id) {
+  for (const x of ['ind-panel', 'draw-panel', 'pine-panel']) $(x).style.display = x === id && $(x).style.display !== 'block' ? 'block' : 'none';
+}
+
+// ───────────── Pine Script ─────────────
+// One script on the chart at a time. Saved scripts live in the database (/api/chart/scripts); the working
+// copy (unsaved edits, on/off) is kept in this browser (localStorage).
+const PINE_TIMEOUT = 30000, PINE_MAX_SYMBOLS = 12;
+const PINE_EXAMPLE = `//@version=6
+indicator("EMA trend", overlay=true)
+fast = input.int(21, "Fast EMA")
+slow = input.int(50, "Slow EMA")
+f = ta.ema(close, fast)
+s = ta.ema(close, slow)
+p1 = plot(f, "Fast", color.green)
+p2 = plot(s, "Slow", color.red)
+fill(p1, p2, f > s ? color.new(color.green, 85) : color.new(color.red, 85))
+plotshape(ta.crossover(f, s), "Buy", shape.labelup, location.belowbar, color.green, text="BUY", textcolor=color.white)
+plotshape(ta.crossunder(f, s), "Sell", shape.labeldown, location.abovebar, color.red, text="SELL", textcolor=color.white)
+`;
+const PINE_BLANK = `//@version=6
+indicator("My indicator", overlay=true)
+length = input.int(20, "Length", minval=1)
+plot(ta.sma(close, length), "Average", color.blue)
+`;
+const PINE_KEEP = ['on', 'code', 'ran', 'inputs', 'sid', 'name', 'saved'];
+// code = text in the editor, ran = text on the chart, saved = text in the library (null = not in the library)
+const pine = {on: false, code: PINE_EXAMPLE, ran: null, inputs: {}, sid: null, name: '', saved: null,
+  id: 0, worker: null, timer: null, bars: null, asked: 0, scripts: [], shape: '', jump: false};
+try { Object.assign(pine, JSON.parse(localStorage.getItem('chart_pine') || '{}')); } catch { /* storage blocked or damaged */ }
+function savePine() { try { localStorage.setItem('chart_pine', JSON.stringify(Object.fromEntries(PINE_KEEP.map(k => [k, pine[k]])))); } catch { /* not kept */ } }
+function pineOut(text, err) { $('pine-out').textContent = text; $('pine-out').className = err ? 'err' : ''; }
+function stopPine() { clearTimeout(pine.timer); if (pine.worker) pine.worker.terminate(); pine.worker = null; pine.id++; }
+
+function runPine() {                                      // runs pine.ran on the bars now on screen
+  if (!pine.ran || !S.bars.length) return;
+  if (pine.timer) stopPine();                             // a newer run replaces one still working
+  const id = ++pine.id, started = performance.now(), jump = pine.jump;
+  pine.jump = false;
+  const fail = text => {
+    PineRender.clear(); pineOut(text, true);
+    if ($('pine-panel').style.display !== 'block') msg('Pine script: ' + text, true);
+  };
+  if (!pine.worker) {
+    pine.worker = new Worker('/chart/pine-worker.js');
+    pine.worker.onmessage = e => pine.handle(e.data);
+    pine.worker.onerror = () => { stopPine(); pine.timer = null; pineOut('The Pine engine could not start.', true); };
+  }
+  pine.bars = S.bars; pine.asked = 0;
+  pineOut('Running…');
+  pine.handle = async m => {
+    if (m.id !== id || id !== pine.id) return;
+    if (m.type === 'bars') {                              // request.security(): the page fetches, the worker cannot
+      const w = pine.worker, reply = x => { if (pine.worker === w) w.postMessage({type: 'bars', req: m.req, ...x}); };
+      if (++pine.asked > PINE_MAX_SYMBOLS) return reply({error: `A script can use at most ${PINE_MAX_SYMBOLS} other symbols.`});
+      try { reply({bars: (await api(`/api/chart/bars?ticker=${encodeURIComponent(m.ticker)}&period=day`)).bars}); }
+      catch (e) { reply({error: e.message}); }
+      return;
+    }
+    clearTimeout(pine.timer); pine.timer = null;
+    if (m.type === 'error') {
+      if (m.inputs) showSettings(m.inputs);
+      if (editor.get() === pine.ran) editor.markError(m.line, jump);
+      if (jump && m.line) pineTab('code');
+      return fail(m.message);
+    }
+    const r = m.result;
+    editor.unmark(); showSettings(r.inputs);
+    PineRender.show(r, pine.bars);
+    pineOut([`${r.title}: calculated on ${pine.bars.length.toLocaleString()} bars in ${((performance.now() - started) / 1000).toFixed(1)} s.`,
+      strategyText(r.strategy), ...r.warnings.map(w => 'Note: ' + w)].filter(Boolean).join('\n'));
+  };
+  pine.timer = setTimeout(() => { stopPine(); pine.timer = null; fail(`Stopped after ${PINE_TIMEOUT / 1000} seconds: the script takes too long on this chart.`); }, PINE_TIMEOUT);
+  pine.worker.postMessage({type: 'run', id, code: pine.ran, inputs: pine.inputs, ticker: S.ticker, period: S.period, currency: S.currency, bars: S.bars});
+}
+function strategyText(s) {
+  if (!s) return '';
+  const n = s.closed.length, money = v => (v ?? 0).toLocaleString(undefined, {maximumFractionDigits: 2});
+  if (!n) return 'Strategy: no closed trades.';
+  return `Strategy: ${n} closed trades, ${(s.wins / n * 100).toFixed(0)}% winners, net ${money(s.net)}`
+    + `, profit factor ${s.grossLoss ? (s.grossProfit / Math.abs(s.grossLoss)).toFixed(2) : '–'}, max drawdown ${money(s.maxDrawdown)}`
+    + (s.open.length ? `, ${s.open.length} open (${money(s.openProfit)})` : '') + '.';
+}
+PineRender.init(chart, t => {
+  const last = lastTs();
+  return S.bars.length - 1 + Math.round(S.period === 'day' ? (toSlot(t) - last) / DAY : (t - last) / DAY / (S.period === 'week' ? 7 : 30.44));
+});
+const editor = PineEditor.create($('pine-code'), pine.code, {
+  change: text => { pine.code = text; savePine(); markPine(); }, run: () => $('pine-run').click(), save: () => $('pine-save').click()});
+new ResizeObserver(() => editor.refresh()).observe($('pine-code'));        // also when the panel becomes visible
+function pineTab(t) {
+  $('pine-code').style.display = t === 'code' ? 'block' : 'none';
+  $('pine-settings').style.display = t === 'settings' ? 'block' : 'none';
+  for (const b of $('pine-tabs').children) b.classList.toggle('on', b.dataset.t === t);
+}
+$('pine-tabs').onclick = e => { if (e.target.dataset.t) pineTab(e.target.dataset.t); };
+
+// Settings: rebuilt only when the script's inputs changed, so typing in a box is never interrupted.
+let setTimer = null;
+function showSettings(inputs, force) {
+  const shape = JSON.stringify(inputs.map(({value, ...m}) => m));
+  if (shape === pine.shape && !force) return;
+  pine.shape = shape;
+  $('pine-tabs').lastElementChild.textContent = inputs.length ? `Settings (${inputs.length})` : 'Settings';
+  PineSettings.render($('pine-settings'), inputs, (key, value) => {
+    const def = inputs.find(m => m.key === key).defval;
+    if (value === def) delete pine.inputs[key]; else pine.inputs[key] = value;
+    settingsChanged();
+  }, () => { pine.inputs = {}; showSettings(inputs.map(m => ({...m, value: m.defval})), true); settingsChanged(); });
+}
+function settingsChanged() {
+  pine.on = true; savePine(); msg('');
+  clearTimeout(setTimer);
+  const sid = pine.sid, inputs = {...pine.inputs};
+  setTimer = setTimeout(() => {
+    runPine();
+    if (sid) api('/api/chart/scripts/' + sid, 'PUT', {inputs}).catch(e => pineOut('The settings could not be saved: ' + e.message, true));
+  }, 250);
+}
+function clearSettings() {
+  pine.shape = ''; $('pine-tabs').lastElementChild.textContent = 'Settings';
+  $('pine-settings').replaceChildren(el('div', {className: 'hint', textContent: 'Run the script to see its settings.'}));
+}
+
+// Library
+const pineDirty = () => pine.sid ? pine.code !== pine.saved : pine.code !== PINE_EXAMPLE && pine.code !== PINE_BLANK && pine.code.trim() !== '';
+const pineLeave = () => !pineDirty() || confirm(`${pine.sid ? `"${pine.name}" has unsaved changes` : 'This script is not saved'}. Discard it?`);
+function markPine() {
+  const l = $('pine-list'), star = pineDirty() ? ' *' : '';
+  l.replaceChildren(...(pine.sid ? [] : [new Option('Unsaved script' + star, '')]),
+    ...pine.scripts.map(x => new Option(x.name + (x.id === pine.sid ? star : ''), x.id)));
+  l.value = pine.sid || '';
+  $('pine-save').disabled = !!pine.sid && !star;
+  for (const b of ['pine-copy', 'pine-rename', 'pine-delete']) $(b).style.display = pine.sid ? '' : 'none';
+}
+async function loadScripts() {
+  try {
+    pine.scripts = await api('/api/chart/scripts');
+    const mine = pine.scripts.find(x => x.id === pine.sid);
+    if (mine) pine.name = mine.name; else if (pine.sid) { pine.sid = null; pine.saved = null; }      // deleted elsewhere: keep the text as unsaved
+    savePine();
+  } catch (e) { pineOut('The saved scripts could not be loaded: ' + e.message, true); }
+  markPine();
+}
+function setScript(x) {                                    // x: saved script, or {code} for a new one
+  clearTimeout(setTimer); stopPine(); pine.timer = null; pine.on = false; PineRender.clear();
+  Object.assign(pine, {sid: x.id || null, name: x.name || '', saved: x.id ? x.code : null, code: x.code, inputs: x.inputs || {}});
+  editor.set(x.code); clearSettings(); nameForm(); pineOut(''); savePine(); markPine();
+}
+function runEditor(jump) {
+  if (!editor.get().trim()) return pineOut('Write or paste a script first.', true);
+  pine.code = pine.ran = editor.get(); pine.on = true; pine.jump = jump;
+  savePine(); msg(''); runPine();
+}
+let nameDone = null;
+function nameForm(value, label, done) {                    // no arguments = close
+  nameDone = done || null;
+  $('pine-name-form').style.display = done ? 'flex' : 'none';
+  if (!done) return;
+  $('pine-name').value = value; $('pine-name-ok').textContent = label; $('pine-name').select();
+}
+$('pine-name-cancel').onclick = () => nameForm();
+$('pine-name').onkeydown = e => { if (e.key === 'Escape') nameForm(); };
+$('pine-name-form').onsubmit = async e => {
+  e.preventDefault();
+  const name = $('pine-name').value.trim();
+  if (!name || !nameDone) return;
+  try { await nameDone(name); nameForm(); } catch (err) { pineOut('Not saved: ' + err.message, true); }
+};
+function kept(x, text) { pine.sid = x.id; pine.name = x.name; pine.saved = x.code; pineOut(text); return loadScripts(); }
+const titleOf = code => (code.match(/^\s*(?:indicator|strategy)\s*\(\s*(?:title\s*=\s*)?(?:"([^"\n]+)"|'([^'\n]+)')/m) || []).slice(1).find(Boolean) || 'My script';
+function saveAs(name) {
+  nameForm(name, 'Save', async n => { const x = await api('/api/chart/scripts', 'POST', {name: n, code: editor.get(), inputs: pine.inputs}); await kept(x, `Saved as "${x.name}".`); });
+}
+$('pine-save').onclick = async () => {
+  if (!pine.sid) return saveAs(titleOf(editor.get()));
+  if (!pineDirty()) return;
+  try { const x = await api('/api/chart/scripts/' + pine.sid, 'PUT', {code: editor.get(), inputs: pine.inputs}); await kept(x, `Saved "${x.name}".`); }
+  catch (e) {
+    pineOut('Not saved: ' + e.message, true);
+    if (e.status === 404) { const n = pine.name; await loadScripts(); saveAs(n); }
+  }
+};
+$('pine-copy').onclick = () => saveAs(pine.name + ' copy');
+$('pine-rename').onclick = () => nameForm(pine.name, 'Rename', async n => { const x = await api('/api/chart/scripts/' + pine.sid, 'PUT', {name: n}); pine.name = x.name; pineOut(`Renamed to "${x.name}".`); await loadScripts(); });
+$('pine-delete').onclick = async () => {
+  if (!confirm(`Delete "${pine.name}" from the library? This cannot be undone.`)) return;
+  try { await api('/api/chart/scripts/' + pine.sid, 'DELETE'); setScript({code: PINE_BLANK}); await loadScripts(); }
+  catch (e) { pineOut('Not deleted: ' + e.message, true); }
+};
+$('pine-new').onclick = () => { if (pineLeave()) { setScript({code: PINE_BLANK}); pineTab('code'); editor.cm.focus(); } };
+$('pine-list').onchange = async e => {
+  const id = e.target.value;
+  if (!id || !pineLeave()) return markPine();
+  try { setScript(await api('/api/chart/scripts/' + id)); runEditor(false); }
+  catch (err) { pineOut('Not opened: ' + err.message, true); loadScripts(); }
+};
+$('pine-run').onclick = () => runEditor(true);
+$('pine-remove').onclick = () => { clearTimeout(setTimer); stopPine(); pine.timer = null; pine.on = false; savePine(); PineRender.clear(); pineOut('Removed from the chart. The code stays here.'); };
+$('pine-btn').onclick = () => togglePanel('pine-panel');
+$('pine-close').onclick = () => togglePanel();
+clearSettings(); markPine(); loadScripts();
+
+// ───────────── Controls ─────────────
+function setLog() { chart.overrideYAxis({paneId: 'candle_pane', position: 'left', name: cfg.log ? 'logarithm' : 'normal', createTicks: priceTicks}); }
+// Scale prices every cfg.step; widened (10 -> 20 -> 50 ...) until the labels fit, the library's own when auto or too few fit
+function priceTicks({range, bounding, defaultTicks}) {
+  const lo = range.displayFrom, hi = range.displayTo, h = bounding.height, pos = v => cfg.log ? Math.log10(v) : v;
+  if (!cfg.step || !(hi > lo) || (cfg.log && lo <= 0)) return defaultTicks;
+  const y = v => h * (1 - (pos(v) - pos(lo)) / (pos(hi) - pos(lo)));
+  let step = cfg.step;
+  while (y(hi - step) < 16 && step < hi - lo) step *= String(step)[0] === '2' ? 2.5 : 2;
+  const digits = chart.getSymbol()?.pricePrecision ?? 2, out = [];
+  for (let k = Math.ceil(lo / step); k * step <= hi; k++) {
+    const v = k * step, c = y(v);
+    if (c > 12 && c < h - 12)
+      out.push({coord: c, value: v, text: v.toLocaleString('en-US', {minimumFractionDigits: digits, maximumFractionDigits: digits})});
+  }
+  return out.length < 3 ? defaultTicks : out;
+}
+$('sym-form').onsubmit = e => {
+  e.preventDefault();
+  const t = $('sym').value.trim().toUpperCase();
+  if (t) { load(t, S.period); $('sym').blur(); }
+};
+$('sym').onfocus = () => $('sym').select();
+$('periods').onclick = e => { const p = e.target.dataset.p; if (p && p !== S.period) load(S.ticker, p); };
+$('ranges').onclick = e => { if (e.target.dataset.m) showRange(+e.target.dataset.m); };
+$('ctype').onchange = e => { cfg.type = e.target.value; chart.setStyles({candle: {type: cfg.type}}); saveCfg(); };
+$('log').onclick = () => { cfg.log = !cfg.log; setLog(); markButtons(); saveCfg(); };
+$('step').onchange = e => { cfg.step = +e.target.value; setLog(); saveCfg(); };
+$('ind-btn').onclick = () => { renderIndicators(); togglePanel('ind-panel'); };
+$('draw-btn').onclick = () => togglePanel('draw-panel');
+$('refresh').onclick = () => S.bars.length ? poll(true) : load(S.ticker, S.period, true);
+$('shot').onclick = () => {
+  if (!S.bars.length) return;
+  el('a', {href: chart.getConvertPictureUrl(true, 'png', '#ffffff'), download: `${S.ticker}_${S.period}.png`}).click();
+};
+for (const id of ['st-color', 'st-size', 'st-dash']) $(id).onchange = restyle;
+$('st-text').onclick = () => editText(S.selected);
+$('st-lock').onclick = () => setFlag(S.selected, 'locked', true);
+$('st-del').onclick = () => removeDrawing(S.selected);
+document.addEventListener('keydown', e => {
+  const del = (e.key === 'Delete' || e.key === 'Backspace') && S.selected;
+  // Delete also works while a menu or the colour box has the focus, but never while typing
+  if (e.target.matches(del ? 'textarea, input:not([type=color]):not([type=checkbox])' : 'input, select, textarea')) return;
+  if (e.key === 'Escape') { cancelDraw(); togglePanel(); }
+  else if (del) { e.preventDefault(); removeDrawing(S.selected); }
+  else if (/^[a-z]$/i.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) { $('sym').value = ''; $('sym').focus(); }  // just type a ticker
+});
+if (window.top !== window.self) $('dash-link').style.display = 'none';      // embedded in the dashboard tab
+
+(async () => {
+  try {
+    const page = (await api('/api/chart/settings')).page;
+    if (page) cfg = {...cfg, ...page};
+  } catch (e) { msg('Saved chart settings could not be loaded: ' + e.message, true); }
+  chart.setStyles({candle: {type: cfg.type}});
+  setLog(); applyIndicators(); markTools();
+  const m = location.pathname.match(/^\/chart\/(.+)$/), p = new URLSearchParams(location.search).get('p');
+  await load(m ? decodeURIComponent(m[1]).toUpperCase() : cfg.ticker,
+             ['day', 'week', 'month'].includes(p) ? p : m ? 'day' : cfg.period);
+  showRange({day: 12, week: 36, month: 120}[S.period]);
+  api('/api/chart/tickers').then(r => $('sym-list').append(...r.tickers.map(t => el('option', {value: t})))).catch(() => {});
+})();
+</script>
+</body>
+</html>

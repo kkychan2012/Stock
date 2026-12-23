@@ -493,6 +493,51 @@ def setup_database():
                 value TEXT
             );
 
+            -- Interactive chart page (chart_data.py, /chart/<ticker>). Its own long,
+            -- consistently auto-adjusted daily history - separate from stocks_daily /
+            -- universe_prices, which only hold ~3 years spliced across fetches.
+            CREATE TABLE IF NOT EXISTS chart_bars (
+                ticker  TEXT NOT NULL,
+                date    TEXT NOT NULL,             -- 'YYYY-MM-DD' (exchange session date)
+                open    REAL, high REAL, low REAL, close REAL, volume REAL,
+                PRIMARY KEY (ticker, date)
+            );
+            CREATE TABLE IF NOT EXISTS chart_meta (
+                ticker      TEXT PRIMARY KEY,
+                first_date  TEXT,
+                last_date   TEXT,
+                last_fetch  TEXT,                  -- UTC ISO time of the last successful download
+                full_fetch  TEXT,                  -- UTC ISO time of the last full-history download
+                currency    TEXT,
+                last_error  TEXT
+            );
+            CREATE TABLE IF NOT EXISTS chart_settings (
+                key   TEXT PRIMARY KEY,
+                value TEXT                         -- JSON
+            );
+            CREATE TABLE IF NOT EXISTS chart_drawings (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                ticker      TEXT NOT NULL,
+                name        TEXT NOT NULL,         -- KLineChart overlay name
+                points      TEXT NOT NULL,         -- JSON [{timestamp (ms), value (price)}]
+                styles      TEXT,                  -- JSON overlay styles
+                extend_data TEXT,                  -- JSON (text notes etc.)
+                locked      INTEGER DEFAULT 0,
+                visible     INTEGER DEFAULT 1,
+                created_at  TEXT,
+                updated_at  TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_chart_drawings_ticker ON chart_drawings(ticker);
+            -- Saved Pine Scripts of the chart page
+            CREATE TABLE IF NOT EXISTS chart_scripts (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                name        TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                code        TEXT NOT NULL,
+                inputs      TEXT NOT NULL DEFAULT '{}',   -- JSON {input name: value}, changed settings only
+                created_at  TEXT,
+                updated_at  TEXT
+            );
+
             -- One row per nightly_collect.py run (what ran, how it went).
             CREATE TABLE IF NOT EXISTS data_collection_runs (
                 id           INTEGER PRIMARY KEY AUTOINCREMENT,

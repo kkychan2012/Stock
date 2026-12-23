@@ -81,6 +81,7 @@ import surge_strategy
 import intraday_monitor
 import rotation
 import journal
+import chart_data
 from weekly_stats import weekly_up_down, rank_volume_ratio, RANK_TOP_N, RANK_MIN_CHANGE_PCT
 
 # Hong Kong Surge Strategy: separate blueprint + database (hk/hk_stocks.db); the US code paths are untouched.
@@ -272,6 +273,98 @@ def rotation_refresh():
     except Exception as exc:
         return jsonify({"status": "error", "error": f"{type(exc).__name__}: {exc}"}), 500
     return jsonify(res), (409 if res.get("status") == "busy" else 200)
+
+
+# ---------------------------------------------------------------------------
+# Interactive chart (chart_data.py, own page at /chart/<ticker>)
+# ---------------------------------------------------------------------------
+
+def _chart_call(fn, *args, **kwargs):
+    try:
+        return jsonify(fn(*args, **kwargs))
+    except chart_data.ChartDataError as exc:
+        return (jsonify({"error": exc.message, "kind": exc.kind}),
+                {"invalid": 400, "not_found": 404, "conflict": 409}.get(exc.kind, 502))
+
+
+def _chart_body():
+    b = request.get_json(silent=True)
+    return b if isinstance(b, dict) else {}
+
+
+@app.get("/chart")
+@app.get("/chart/<ticker>")
+def chart_page(ticker=None):
+    return render_template("chart.html")        # the page reads the ticker from the URL
+
+
+@app.get("/chart/pine-worker.js")
+def chart_pine_worker():
+    """The Pine Script worker. A worker obeys the CSP of its own response: no network at all
+    (connect-src), scripts only from this server, eval allowed because PineTS compiles to JS."""
+    resp = app.send_static_file("chart/pine_worker.js")
+    resp.headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self' 'unsafe-eval'; connect-src 'none'"
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+@app.get("/api/chart/bars")
+def chart_bars():
+    return _chart_call(chart_data.get_chart_data, request.args.get("ticker", ""),
+                       request.args.get("period", "day"), force=request.args.get("refresh") == "1")
+
+
+@app.get("/api/chart/tickers")
+def chart_tickers():
+    return jsonify({"tickers": chart_data.ticker_suggestions()})
+
+
+@app.route("/api/chart/settings", methods=["GET", "POST"])
+def chart_settings():
+    if request.method == "GET":
+        return jsonify(chart_data.get_settings())
+    return _chart_call(chart_data.save_settings, _chart_body())
+
+
+@app.route("/api/chart/scripts", methods=["GET", "POST"])
+def chart_scripts():
+    if request.method == "GET":
+        return _chart_call(chart_data.list_scripts)
+    return _chart_call(chart_data.save_script, _chart_body())
+
+
+@app.route("/api/chart/scripts/<int:sid>", methods=["GET", "PUT", "DELETE"])
+def chart_script(sid):
+    if request.method == "GET":
+        return _chart_call(chart_data.get_script, sid)
+    if request.method == "DELETE":
+        return _chart_call(chart_data.delete_script, sid)
+    return _chart_call(chart_data.save_script, _chart_body(), sid)
+
+
+@app.get("/api/chart/drawings")
+def chart_drawings_list():
+    return _chart_call(chart_data.list_drawings, request.args.get("ticker", ""))
+
+
+@app.post("/api/chart/drawings")
+def chart_drawings_create():
+    return _chart_call(chart_data.create_drawing, _chart_body())
+
+
+@app.delete("/api/chart/drawings")
+def chart_drawings_clear():
+    return _chart_call(chart_data.clear_drawings, request.args.get("ticker", ""))
+
+
+@app.put("/api/chart/drawings/<int:did>")
+def chart_drawings_update(did):
+    return _chart_call(chart_data.update_drawing, did, _chart_body())
+
+
+@app.delete("/api/chart/drawings/<int:did>")
+def chart_drawings_delete(did):
+    return _chart_call(chart_data.delete_drawing, did)
 
 
 # ---------------------------------------------------------------------------
