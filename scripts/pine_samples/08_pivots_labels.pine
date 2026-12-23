@@ -1,0 +1,16 @@
+//@version=5
+indicator("Pivots with labels and lines", overlay=true, max_labels_count=50, max_lines_count=50)
+ph = ta.pivothigh(high, 5, 5)
+pl = ta.pivotlow(low, 5, 5)
+var float lastPh = na
+var int lastBar = na
+if not na(ph)
+    label.new(bar_index - 5, ph, str.tostring(ph, "#.##"), style=label.style_label_down, color=color.red, textcolor=color.white, size=size.small)
+    if not na(lastPh)
+        line.new(lastBar, lastPh, bar_index - 5, ph, color=color.red, width=2)
+    lastPh := ph
+    lastBar := bar_index - 5
+if not na(pl)
+    label.new(bar_index - 5, pl, "L", style=label.style_label_up, color=color.green, textcolor=color.white)
+plot(fixnan(ph), "PH")
+plot(fixnan(pl), "PL")

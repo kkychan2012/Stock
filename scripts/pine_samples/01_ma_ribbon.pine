@@ -1,0 +1,12 @@
+//@version=5
+indicator("MA ribbon", overlay=true)
+fast = input.int(21, "Fast", minval=1)
+slow = input.int(50, "Slow")
+showWma = input.bool(true, "Show WMA")
+src = input.source(close, "Source")
+e = ta.ema(src, fast)
+s = ta.sma(src, slow)
+p1 = plot(e, "EMA", color=e > s ? color.green : color.red, linewidth=2)
+p2 = plot(s, "SMA", color=color.orange)
+plot(showWma ? ta.wma(close, 10) : na, "WMA", color=color.new(color.purple, 40))
+fill(p1, p2, color=e > s ? color.new(color.green, 85) : color.new(color.red, 85))

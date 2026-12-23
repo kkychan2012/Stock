@@ -1,0 +1,12 @@
+//@version=6
+indicator("Bollinger / Keltner squeeze", overlay=true)
+length = input.int(20)
+mult = input.float(2.0)
+basis = ta.sma(close, length)
+dev = mult * ta.stdev(close, length)
+u = plot(basis + dev, "Upper", color.blue)
+l = plot(basis - dev, "Lower", color.blue)
+fill(u, l, color.new(color.blue, 92), "Band")
+rng = ta.sma(ta.tr(true), length)
+squeeze = basis + dev < basis + 1.5 * rng and basis - dev > basis - 1.5 * rng
+bgcolor(squeeze ? color.new(color.orange, 80) : na, title="Squeeze")

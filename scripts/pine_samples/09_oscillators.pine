@@ -1,0 +1,13 @@
+//@version=5
+indicator("Oscillators")
+plot(ta.stoch(close, high, low, 14), "Stoch")
+plot(ta.cci(close, 20), "CCI")
+plot(ta.mfi(hlc3, 14), "MFI")
+plot(ta.atr(14), "ATR")
+[p, m, a] = ta.dmi(14, 14)
+plot(a, "ADX")
+plot(ta.hma(close, 16), "HMA")
+plot(ta.linreg(close, 20, 0), "LinReg")
+plot(ta.highest(high, 20), "HH")
+plot(ta.barssince(ta.crossover(close, ta.sma(close, 20))), "BarsSince")
+plot(ta.percentrank(close, 50), "PctRank")

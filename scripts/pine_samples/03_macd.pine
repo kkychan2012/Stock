@@ -1,0 +1,7 @@
+//@version=5
+indicator("MACD histogram")
+[m, sig, h] = ta.macd(close, 12, 26, 9)
+plot(h, "Hist", style=plot.style_columns, color=h >= 0 ? (h[1] < h ? #26a69a : #b2dfdb) : (h[1] < h ? #ffcdd2 : #ff5252))
+plot(m, "MACD", color=color.blue)
+plot(sig, "Signal", color=color.orange)
+hline(0, "Zero")

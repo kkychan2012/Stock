@@ -1,0 +1,9 @@
+//@version=4
+study("RSI v4", overlay=false)
+len = input(14, title="Length")
+up = rma(max(change(close), 0), len)
+down = rma(-min(change(close), 0), len)
+r = down == 0 ? 100 : up == 0 ? 0 : 100 - (100 / (1 + up / down))
+plot(r, "RSI", color=color.purple)
+hline(70, "Upper", color=color.red)
+hline(30, "Lower", color=color.green)
